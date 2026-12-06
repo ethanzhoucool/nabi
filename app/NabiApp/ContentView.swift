@@ -30,6 +30,7 @@ final class NabiModel {
   var locked = false
   var lastDisplayFrame: UIImage?
   var visionMs = 0
+  var detectorName = ""
 
   // Calibration: how a point in the camera image maps onto the glasses display.
   var calibration = Calibration.load() {
@@ -264,10 +265,14 @@ final class NabiModel {
       let t0 = Self.nowMs()
       let boxes: [CGRect]
       let classify: (CGRect) -> (String, Float)?
+      var detector = "Apple Vision"
       if let fake {
+        detector = "fake"
         boxes = fake.boxes(at: t0, gaze: calibration.gaze)
         classify = { fake.label(for: $0, gaze: calibration.gaze) }
-      } else if let detections = vision.detect(in: cg) {
+      } else if let detections = vision.detect(
+        in: cg, crop: calibration.detectionCrop(frameWidth: cg.width, frameHeight: cg.height)) {
+        detector = "YOLO11n"
         vision.gaze = calibration.gaze
         // YOLO11n names every box it finds, so naming a box is a lookup, not a second model.
         boxes = detections.map(\.box)
@@ -289,7 +294,8 @@ final class NabiModel {
         inSquare: { calibration.isOnDisplay($0) }, classify: classify)
       let event = tracker.lastEvent
       let ms = Int(Self.nowMs() - t0)
-      Task { @MainActor [weak self] in self?.analyzed(target, event: event, ms: ms) }
+      let used = detector
+      Task { @MainActor [weak self] in self?.analyzed(target, event: event, ms: ms, detector: used) }
     }
   }
 
@@ -309,9 +315,13 @@ final class NabiModel {
     }.cgImage
   }
 
-  private func analyzed(_ next: GazeTarget?, event: String, ms: Int) {
+  private func analyzed(_ next: GazeTarget?, event: String, ms: Int, detector: String) {
     visionBusy = false
     visionMs = ms
+    if detector != detectorName {
+      NSLog("NABI detector in use: \(detector)")
+      detectorName = detector
+    }
     if !event.isEmpty { NSLog("NABI tracker: \(event)") }
     if next == nil && locked {
       locked = false
@@ -552,6 +562,23 @@ struct Calibration: Equatable, Codable {
       width: f.width * w.width, height: f.height * w.height)
   }
 
+  // Where the detector looks: 1.5 times the display window's width around its center,
+  // shaped like the model's 384x640 input so nothing is stretched. On a 360x640 frame with
+  // the default window that is 243x405 px, enlarged to 384x640, so objects reach the model
+  // about 1.5 times bigger than when the whole frame is squeezed in. Objects outside the crop
+  // can't get the dot anyway, since it only shows inside the display.
+  func detectionCrop(frameWidth: Int, frameHeight: Int) -> CGRect {
+    let fw = Double(max(frameWidth, 1)), fh = Double(max(frameHeight, 1))
+    let aspect = Double(GazeVision.detectorAspect)
+    var w = min(fw, 1.5 * width * fw)
+    var h = w / aspect
+    if h > fh { h = fh; w = min(fw, h * aspect) }
+    let nw = w / fw, nh = h / fh
+    return CGRect(
+      x: min(max(centerX - nw / 2, 0), 1 - nw), y: min(max(centerY - nh / 2, 0), 1 - nh),
+      width: nw, height: nh)
+  }
+
   // A camera point to a spot on the dot field, 0...1 on both axes when inside it.
   func toDisplay(_ p: CGPoint) -> CGPoint {
     let f = fieldWindow
@@ -711,7 +738,7 @@ struct CameraView: View {
             .frame(width: window.width * w, height: window.height * h)
             .position(x: window.midX * w, y: window.midY * h)
           Rectangle()
-            .stroke(Color.yellow.opacity(0.4), lineWidth: 1)
+            .stroke(Color.red.opacity(0.6), lineWidth: 1)
             .frame(width: field.width * w, height: field.height * h)
             .position(x: field.midX * w, y: field.midY * h)
           if let target {
@@ -787,7 +814,7 @@ struct ContentView: View {
           SwiftUI.Text(model.target.map { "\($0.label) (\(Int($0.confidence * 100))%)" } ?? "No target")
             .font(.headline)
           Spacer()
-          SwiftUI.Text("vision \(model.visionMs) ms").font(.caption).foregroundStyle(.secondary)
+          SwiftUI.Text("\(model.detectorName.isEmpty ? "vision" : model.detectorName) \(model.visionMs) ms").font(.caption).foregroundStyle(.secondary)
         }
 
         SwiftUI.Button(model.locked ? "Release" : "Lock (pinch)") { model.pinch() }
@@ -796,7 +823,7 @@ struct ContentView: View {
 
         DisclosureGroup("Calibrate the dot", isExpanded: $showCalibration) {
           VStack(alignment: .leading, spacing: 8) {
-            SwiftUI.Text("On the camera view the dashed box is the glasses display and the faint box inside is where the dot can go. Look at an object and move these until the dot sits on it.")
+            SwiftUI.Text("On the camera view the yellow dashed square is the glasses display and the red box inside is where the dot can go. Look at an object and move these until the dot sits on it.")
               .font(.caption).foregroundStyle(.secondary)
             CalibrationSlider(label: "Gaze left/right", value: $model.calibration.centerX, range: 0.3...1.0)
             CalibrationSlider(label: "Gaze up/down", value: $model.calibration.centerY, range: 0.1...0.9)

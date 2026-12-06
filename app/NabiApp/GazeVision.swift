@@ -74,16 +74,30 @@ nonisolated final class GazeVision: @unchecked Sendable {
   // "person", and the table under everything as "dining table".
   static let skippedClasses: Set<String> = ["person", "dining table"]
 
-  /// Every object YOLO11n finds in the frame, with its name. Nil when the model isn't
-  /// available, so the caller can fall back to saliency and classification.
-  func detect(in image: CGImage) -> [Detection]? {
+  // The model's input, width / height (384x640).
+  static let detectorAspect: CGFloat = 384.0 / 640.0
+
+  /// Every object YOLO11n finds inside `crop` (normalized, origin top-left), with boxes in
+  /// whole-frame coordinates. Running on a crop instead of the whole frame makes objects
+  /// bigger to the model. Nil when the model isn't available, so the caller can fall back to
+  /// saliency and classification.
+  func detect(in image: CGImage, crop: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1)) -> [Detection]? {
     guard let detector else { return nil }
+    let full = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+    let pixels = CGRect(
+      x: crop.minX * full.width, y: crop.minY * full.height,
+      width: crop.width * full.width, height: crop.height * full.height
+    ).integral.intersection(full)
+    guard pixels.width >= 32, pixels.height >= 32, let cropped = image.cropping(to: pixels) else { return [] }
+    // The crop in normalized frame coordinates after rounding to whole pixels.
+    let c = CGRect(
+      x: pixels.minX / full.width, y: pixels.minY / full.height,
+      width: pixels.width / full.width, height: pixels.height / full.height)
     let request = VNCoreMLRequest(model: detector)
-    // The model takes 384x640, close to the 360x640 frames, so stretching to fit is slight
-    // and keeps Vision's normalized boxes relative to the whole frame.
+    // The crop is shaped like the model's input, so filling it stretches nothing.
     request.imageCropAndScaleOption = .scaleFill
     do {
-      try VNImageRequestHandler(cgImage: image, orientation: .up).perform([request])
+      try VNImageRequestHandler(cgImage: cropped, orientation: .up).perform([request])
     } catch {
       lastError = "detect: \(error)"
       return []
@@ -91,13 +105,16 @@ nonisolated final class GazeVision: @unchecked Sendable {
     let found = (request.results as? [VNRecognizedObjectObservation] ?? []).compactMap { o -> Detection? in
       guard let top = o.labels.first, top.confidence >= minConfidence,
             !Self.skippedClasses.contains(top.identifier) else { return nil }
-      // Vision boxes are normalized with the origin bottom-left; flip to top-left.
+      // Vision boxes are normalized to the crop with the origin bottom-left; flip to top-left
+      // and place them back in the whole frame.
       let b = o.boundingBox
       return Detection(
-        box: CGRect(x: b.minX, y: 1 - b.maxY, width: b.width, height: b.height),
+        box: CGRect(
+          x: c.minX + b.minX * c.width, y: c.minY + (1 - b.maxY) * c.height,
+          width: b.width * c.width, height: b.height * c.height),
         label: Self.displayName(top.identifier), confidence: top.confidence)
     }
-    lastDebug = "\(image.width)x\(image.height) yolo=" + found.map { "\($0.label):\(String(format: "%.2f", $0.confidence))" }.joined(separator: ",")
+    lastDebug = "\(Int(pixels.width))x\(Int(pixels.height)) crop yolo=" + found.map { "\($0.label):\(String(format: "%.2f", $0.confidence))" }.joined(separator: ",")
     return found
   }
 
