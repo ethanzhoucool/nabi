@@ -18,7 +18,9 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install Ultralytics
-        run: pip install "ultralytics==8.3.*" "coremltools>=8"
+        # coremltools only converts PyTorch versions it was tested against; newer torch
+        # fails mid-conversion ("only 0-dimensional arrays can be converted").
+        run: pip install "torch==2.7.0" "torchvision==0.22.0" "coremltools==9.0" "numpy<=2.3.5" "ultralytics==8.3.*"
       - name: Export
         # 640x384 (height x width) matches the 360x640 portrait camera frames closely, so
         # Vision barely stretches them. Both sides must be multiples of 32.
