@@ -30,12 +30,17 @@ targets:
           MetaAppID: $(META_APP_ID)
           ClientToken: $(CLIENT_TOKEN)
           TeamID: $(DEVELOPMENT_TEAM)
-        # Same as Meta's DisplayAccess sample.
-        UIBackgroundModes: [processing, bluetooth-central, bluetooth-peripheral]
+        # The glasses camera streams over Bluetooth Classic (external-accessory and the
+        # com.meta.ar.wearable protocol), which a free Apple ID team can sign. The Wi-Fi link
+        # needs the Hotspot and Access Wi-Fi Information entitlements, which free teams can't
+        # sign, and the toolkit picks Wi-Fi whenever NSLocalNetworkUsageDescription and
+        # NSBonjourServices are present, so those two keys are left out. Meta's advice:
+        # https://github.com/meta/meta-wearables-dat-ios/discussions/284
+        # Add the local network key back when the phone-to-laptop WebSocket is built.
+        UIBackgroundModes: [processing, bluetooth-central, bluetooth-peripheral, external-accessory]
+        UISupportedExternalAccessoryProtocols: [com.meta.ar.wearable]
         NSBluetoothAlwaysUsageDescription: Nabi uses Bluetooth to connect to your glasses.
         NSCameraUsageDescription: With --mock on an iPhone, the mock glasses use the phone's camera as their camera.
-        NSLocalNetworkUsageDescription: Nabi uses the local network to connect to your glasses and the robot arm.
-        NSBonjourServices: [_bonjour._tcp]
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         UILaunchScreen: {}

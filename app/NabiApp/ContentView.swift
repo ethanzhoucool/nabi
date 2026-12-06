@@ -207,9 +207,9 @@ final class NabiModel {
       NSLog("NABI camera error: \(error)")
       Task { @MainActor in
         if case .deviceNotConnected = error {
-          // Meta's camera sample also has the Wi-Fi Hotspot entitlement, which a free Apple
-          // developer team can't sign. If the stream never connects, that is the likely cause.
-          self?.setStatus("Camera stream could not connect (\(error)). It may need a paid Apple developer team.")
+          // The stream runs over Bluetooth Classic (see project.yml). On 1.0.x every failure to
+          // bring up the link shows as deviceNotConnected, so this can't say which part failed.
+          self?.setStatus("Camera stream could not connect (\(error)). Check the glasses are on, unfolded and connected over Bluetooth, then try again.")
         } else {
           self?.setStatus("Camera: \(error.localizedDescription)")
         }
