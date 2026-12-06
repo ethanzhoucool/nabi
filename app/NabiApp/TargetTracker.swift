@@ -51,8 +51,11 @@ nonisolated final class TargetTracker: @unchecked Sendable {
     inSquare: (CGPoint) -> Bool, classify: (CGRect) -> (String, Float)?
   ) -> GazeTarget? {
     lastEvent = ""
+    // Only objects whose dot would land on the display: the display window is short, so an
+    // object within acquireDistance of the gaze can still be above or below it.
     let nearest = boxes
       .filter { $0.contains(gaze) || distance($0.center, gaze) <= acquireDistance }
+      .filter { inSquare($0.center) }
       .min { frontScore($0, gaze) < frontScore($1, gaze) }
 
     if let cur = current {

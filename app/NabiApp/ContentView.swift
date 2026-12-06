@@ -242,6 +242,15 @@ final class NabiModel {
   private func received(_ image: UIImage, real: Bool = true) {
     if real { lastRealFrameAt = Self.nowMs() }
     cameraFrame = image
+    // The window height depends on the camera frame's shape (see Calibration). Only real
+    // frames count, not the stand-in gray frame.
+    if real, image.size.height > 0 {
+      let aspect = Double(image.size.width / image.size.height)
+      if abs(aspect - calibration.cameraAspect) > 0.01 {
+        NSLog("NABI camera frame \(Int(image.size.width))x\(Int(image.size.height))")
+        calibration.cameraAspect = aspect
+      }
+    }
     let now = Self.nowMs()
     guard !visionBusy, now - lastVisionAt > 120, let cg = Self.standardized(image) else { return }
     visionBusy = true
@@ -256,8 +265,8 @@ final class NabiModel {
       let boxes: [CGRect]
       let classify: (CGRect) -> (String, Float)?
       if let fake {
-        boxes = fake.boxes(at: t0)
-        classify = { fake.label(for: $0) }
+        boxes = fake.boxes(at: t0, gaze: calibration.gaze)
+        classify = { fake.label(for: $0, gaze: calibration.gaze) }
       } else {
         vision.gaze = calibration.gaze
         let found = vision.objectBoxes(in: cg)
@@ -486,21 +495,45 @@ final class NabiModel {
 
 // MARK: - Calibration
 
-// The camera sees far more than the display covers. A point in the camera image (normalized)
-// lands on the display at center + (point - gaze) * scale + offset, where the display's own
-// coordinates run 0...1 across the dot field. Set by eye on the phone: look at an object and
-// move the sliders until the dot sits on it.
+// The glasses display covers a small window of what the camera sees. Calibration describes
+// that window in the camera image (normalized, origin top-left): its center, which is also
+// the gaze point, and its width as a fraction of the camera image width. Measured by eye on
+// Ray-Ban Display: the window is about the right half of the camera image, because the camera
+// sits at the left end of the frame and the display is in the right lens.
+//
+// The window's height is worked out rather than guessed. Camera and display pixels are both
+// square, so the same angle spans the same share of each image's width and height. With the
+// 360x640 camera frame and the 240x150 dot field, a window half the camera width (180 px) is
+// 180 * 150 / 240 = 112.5 px tall, 0.18 of the frame height. So a step across the camera image
+// moves the dot 2x across the field, while a step down moves it 5.7x. One shared scale for
+// both axes can't fit that. Height stretch is there in case lens distortion bends it.
 struct Calibration: Equatable, Codable {
-  var gazeX: Double = 0.5
-  var gazeY: Double = 0.5
-  var scale: Double = 3.0
-  var offsetX: Double = 0
-  var offsetY: Double = 0
+  var centerX: Double = 0.75
+  var centerY: Double = 0.5
+  var width: Double = 0.5
+  var heightStretch: Double = 1
+  // Camera frame width / height, taken from the frames. 360x640 is the low resolution stream.
+  // Not saved: it comes from the stream each run.
+  var cameraAspect: Double = 360.0 / 640.0
 
-  var gaze: CGPoint { CGPoint(x: gazeX, y: gazeY) }
+  private enum CodingKeys: String, CodingKey { case centerX, centerY, width, heightStretch }
 
+  var gaze: CGPoint { CGPoint(x: centerX, y: centerY) }
+
+  // Window height as a fraction of the camera image height.
+  var height: Double {
+    let field = DisplayContent.fieldSize
+    return width * cameraAspect * Double(field.height / field.width) * heightStretch
+  }
+
+  // The camera region the dot field covers, for drawing on the phone.
+  var window: CGRect {
+    CGRect(x: centerX - width / 2, y: centerY - height / 2, width: width, height: height)
+  }
+
+  // A camera point to a spot on the dot field, 0...1 on both axes when inside it.
   func toDisplay(_ p: CGPoint) -> CGPoint {
-    CGPoint(x: 0.5 + (p.x - gazeX) * scale + offsetX, y: 0.5 + (p.y - gazeY) * scale + offsetY)
+    CGPoint(x: 0.5 + (p.x - centerX) / width, y: 0.5 + (p.y - centerY) / height)
   }
 
   // Whether a camera point lands inside the glasses display square.
@@ -509,40 +542,46 @@ struct Calibration: Equatable, Codable {
     return (0...1).contains(d.x) && (0...1).contains(d.y)
   }
 
+  // A new key, so values saved by the old gaze/spread/offset sliders aren't misread.
+  private static let key = "calibration.window"
+
   static func load() -> Calibration {
-    guard let data = UserDefaults.standard.data(forKey: "calibration"),
+    guard let data = UserDefaults.standard.data(forKey: key),
           let c = try? JSONDecoder().decode(Calibration.self, from: data) else { return Calibration() }
     return c
   }
 
   func save() {
-    if let data = try? JSONEncoder().encode(self) { UserDefaults.standard.set(data, forKey: "calibration") }
+    if let data = try? JSONEncoder().encode(self) { UserDefaults.standard.set(data, forKey: Self.key) }
   }
 }
 
 // MARK: - Simulated vision
 
 // Two made-up objects for testing the tracker and display where Vision can't run: a cup that
-// drifts side to side near the middle, and a mouse that appears right at the center from 8 s
-// to 20 s, so the dot should switch to the mouse and then back.
+// drifts side to side near the gaze point, and a mouse that appears right on it from 8 s to
+// 20 s, so the dot should switch to the mouse and then back.
 nonisolated struct FakeVision: Sendable {
   let start: Double
 
-  private func cupBox(_ s: Double) -> CGRect {
-    let x = 0.5 + 0.12 * sin(s * 0.6)
-    return CGRect(x: x - 0.09, y: 0.52 - 0.07, width: 0.18, height: 0.14)
+  private func cupBox(_ s: Double, gaze: CGPoint) -> CGRect {
+    let x = gaze.x + 0.12 * sin(s * 0.6)
+    return CGRect(x: x - 0.09, y: gaze.y + 0.02 - 0.05, width: 0.18, height: 0.1)
   }
-  private let mouseBox = CGRect(x: 0.46, y: 0.46, width: 0.1, height: 0.07)
+  private func mouseBox(gaze: CGPoint) -> CGRect {
+    CGRect(x: gaze.x - 0.05, y: gaze.y - 0.035, width: 0.1, height: 0.07)
+  }
 
-  func boxes(at now: Double) -> [CGRect] {
+  func boxes(at now: Double, gaze: CGPoint) -> [CGRect] {
     let s = (now - start) / 1000
-    var boxes = [cupBox(s)]
-    if (8...20).contains(s) { boxes.append(mouseBox) }
+    var boxes = [cupBox(s, gaze: gaze)]
+    if (8...20).contains(s) { boxes.append(mouseBox(gaze: gaze)) }
     return boxes
   }
 
-  func label(for box: CGRect) -> (String, Float)? {
-    hypot(box.midX - mouseBox.midX, box.midY - mouseBox.midY) < 0.02 ? ("mouse", 0.8) : ("cup", 0.9)
+  func label(for box: CGRect, gaze: CGPoint) -> (String, Float)? {
+    let m = mouseBox(gaze: gaze)
+    return hypot(box.midX - m.midX, box.midY - m.midY) < 0.01 ? ("mouse", 0.8) : ("cup", 0.9)
   }
 }
 
@@ -634,12 +673,18 @@ struct CameraView: View {
   let target: GazeTarget?
   let locked: Bool
   let gaze: CGPoint
+  // The part of the camera image the glasses display covers.
+  let window: CGRect
 
   var body: some View {
     SwiftUI.Image(uiImage: frame).resizable().scaledToFit()
       .overlay {
         GeometryReader { geo in
           let w = geo.size.width, h = geo.size.height
+          Rectangle()
+            .stroke(Color.yellow.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+            .frame(width: window.width * w, height: window.height * h)
+            .position(x: window.midX * w, y: window.midY * h)
           if let target {
             let b = target.box
             Rectangle()
@@ -682,7 +727,9 @@ struct ContentView: View {
           ZStack {
             Color.black
             if let frame = model.cameraFrame {
-              CameraView(frame: frame, target: model.target, locked: model.locked, gaze: model.calibration.gaze)
+              CameraView(
+                frame: frame, target: model.target, locked: model.locked,
+                gaze: model.calibration.gaze, window: model.calibration.window)
             } else {
               SwiftUI.Text("Camera").foregroundStyle(.gray)
             }
@@ -719,13 +766,12 @@ struct ContentView: View {
 
         DisclosureGroup("Calibrate the dot", isExpanded: $showCalibration) {
           VStack(alignment: .leading, spacing: 8) {
-            SwiftUI.Text("Look at an object and move these until the dot on the glasses sits on it.")
+            SwiftUI.Text("The dashed box on the camera view is what the glasses display covers. Look at an object and move these until the dot sits on it.")
               .font(.caption).foregroundStyle(.secondary)
-            CalibrationSlider(label: "Gaze left/right", value: $model.calibration.gazeX, range: 0.2...0.8)
-            CalibrationSlider(label: "Gaze up/down", value: $model.calibration.gazeY, range: 0.2...0.8)
-            CalibrationSlider(label: "Spread", value: $model.calibration.scale, range: 1...6)
-            CalibrationSlider(label: "Dot left/right", value: $model.calibration.offsetX, range: -0.5...0.5)
-            CalibrationSlider(label: "Dot up/down", value: $model.calibration.offsetY, range: -0.5...0.5)
+            CalibrationSlider(label: "Gaze left/right", value: $model.calibration.centerX, range: 0.3...1.0)
+            CalibrationSlider(label: "Gaze up/down", value: $model.calibration.centerY, range: 0.1...0.9)
+            CalibrationSlider(label: "Display width", value: $model.calibration.width, range: 0.2...0.9)
+            CalibrationSlider(label: "Height stretch", value: $model.calibration.heightStretch, range: 0.5...2)
             SwiftUI.Button("Reset") { model.calibration = Calibration() }
           }
         }

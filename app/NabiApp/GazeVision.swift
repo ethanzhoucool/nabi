@@ -5,8 +5,8 @@ import Vision
 // Finds the object the wearer is looking at in one glasses camera frame, and names it.
 //
 // There is no eye tracking on the glasses, so "looking at" means "in line with the head":
-// the gaze point is a fixed spot in the camera image (the center by default, tunable by
-// calibration). On-device Apple Vision only, nothing to download:
+// the gaze point is a fixed spot in the camera image (the center of the part the glasses
+// display covers, set by calibration). On-device Apple Vision only, nothing to download:
 //   1. Objectness saliency proposes boxes around distinct objects.
 //   2. The box the gaze point falls in wins (the smallest one, if several overlap); else the
 //      box nearest the gaze point, if it is close enough; else a fixed square around the gaze.
