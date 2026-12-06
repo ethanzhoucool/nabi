@@ -508,8 +508,9 @@ final class NabiModel {
 // moves the dot 2x across the field, while a step down moves it 5.7x. One shared scale for
 // both axes can't fit that. Height stretch is there in case lens distortion bends it.
 struct Calibration: Equatable, Codable {
+  // Set by eye on Ray-Ban Display: the window sits a little below the middle of the frame.
   var centerX: Double = 0.75
-  var centerY: Double = 0.5
+  var centerY: Double = 0.6
   var width: Double = 0.5
   var heightStretch: Double = 1
   // Camera frame width / height, taken from the frames. 360x640 is the low resolution stream.
