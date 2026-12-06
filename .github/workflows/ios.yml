@@ -6,8 +6,59 @@ on:
   pull_request:
     paths: ["app/**", ".github/workflows/ios.yml"]
   workflow_dispatch:
+    inputs:
+      team_id:
+        description: "Apple team ID to write into the app's MWDAT TeamID (optional; your team ID, not a secret)"
+        required: false
+        default: ""
 
 jobs:
+  # An unsigned iPhone build, packaged as Nabi.ipa. It can't be installed as it is:
+  # sign and install it with your own Apple ID using a sideloading tool such as
+  # Sideloadly or AltStore. Free Apple ID installs expire after 7 days.
+  iphone-ipa:
+    runs-on: macos-26
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build for iPhone without signing
+        env:
+          TEAM_ID: ${{ inputs.team_id }}
+        run: |
+          set -o pipefail
+          xcodebuild -project Nabi.xcodeproj -scheme Nabi \
+            -sdk iphoneos -configuration Debug \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="$TEAM_ID" \
+            build | tail -60
+
+      - name: Package Nabi.ipa
+        run: |
+          APP=build/Build/Products/Debug-iphoneos/Nabi.app
+          test -d "$APP"
+          echo "MWDAT TeamID in the build: '$(/usr/libexec/PlistBuddy -c 'Print :MWDAT:TeamID' "$APP/Info.plist")'"
+          mkdir -p ../ipa/Payload
+          cp -R "$APP" ../ipa/Payload/
+          cd ../ipa && zip -qry Nabi.ipa Payload && rm -rf Payload
+          ls -lh Nabi.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nabi-unsigned-ipa
+          path: ipa/Nabi.ipa
+
+
   build-and-run:
     # Standard GitHub-hosted runners are free for public repositories.
     # Meta's toolkit 1.0.1 needs Xcode 26.4 or newer, which macos-15 doesn't have.
