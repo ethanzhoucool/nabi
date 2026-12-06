@@ -1,0 +1,32 @@
+name: Export YOLO11n to Core ML
+
+# Run by hand when the detector model needs rebuilding. It converts Ultralytics YOLO11n
+# (AGPL-3.0) into a Core ML package with non-maximum suppression built in, so Vision returns
+# boxes with labels directly. The result is committed as app/NabiApp/YOLO11n.mlpackage.
+# Also runs when this file changes, since a manual run needs the file on the default branch.
+on:
+  workflow_dispatch:
+  push:
+    paths: [.github/workflows/export-yolo.yml]
+
+jobs:
+  export:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Ultralytics
+        run: pip install "ultralytics==8.3.*" "coremltools>=8"
+      - name: Export
+        # 640x384 (height x width) matches the 360x640 portrait camera frames closely, so
+        # Vision barely stretches them. Both sides must be multiples of 32.
+        run: |
+          yolo export model=yolo11n.pt format=coreml nms=True imgsz=640,384
+          ls -la
+          mv yolo11n.mlpackage YOLO11n.mlpackage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: YOLO11n-mlpackage
+          path: YOLO11n.mlpackage
