@@ -267,6 +267,16 @@ final class NabiModel {
       if let fake {
         boxes = fake.boxes(at: t0, gaze: calibration.gaze)
         classify = { fake.label(for: $0, gaze: calibration.gaze) }
+      } else if let detections = vision.detect(in: cg) {
+        vision.gaze = calibration.gaze
+        // YOLO11n names every box it finds, so naming a box is a lookup, not a second model.
+        boxes = detections.map(\.box)
+        classify = { box in
+          detections.min {
+            hypot($0.box.midX - box.midX, $0.box.midY - box.midY)
+              < hypot($1.box.midX - box.midX, $1.box.midY - box.midY)
+          }.map { ($0.label, $0.confidence) }
+        }
       } else {
         vision.gaze = calibration.gaze
         let found = vision.objectBoxes(in: cg)

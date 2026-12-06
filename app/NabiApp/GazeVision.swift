@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreML
 import Foundation
 import Vision
 
@@ -6,14 +7,18 @@ import Vision
 //
 // There is no eye tracking on the glasses, so "looking at" means "in line with the head":
 // the gaze point is a fixed spot in the camera image (the center of the part the glasses
-// display covers, set by calibration). On-device Apple Vision only, nothing to download:
+// display covers, set by calibration). Everything runs on the phone.
+//
+// The main path is YOLO11n (Ultralytics, AGPL-3.0), an object detector for 80 everyday
+// classes, bundled as YOLO11n.mlpackage and run through Vision: one pass gives tight boxes
+// with names. If the model is missing or won't load, the older Apple Vision path runs:
 //   1. Objectness saliency proposes boxes around distinct objects.
 //   2. The box the gaze point falls in wins (the smallest one, if several overlap); else the
 //      box nearest the gaze point, if it is close enough; else a fixed square around the gaze.
 //   3. That region is cropped and classified against Vision's 1,303 built-in labels, skipping
 //      labels that name a scene or a broad category instead of a thing.
 //
-// Everything here is plain CoreGraphics so it also runs on a Mac for quick tests.
+// Everything here is plain CoreGraphics and Vision so it also runs on a Mac for quick tests.
 
 struct GazeTarget: Equatable, Sendable {
   var label: String
@@ -35,6 +40,68 @@ nonisolated final class GazeVision: @unchecked Sendable {
   private let nearEnough: CGFloat = 0.18
   // Side of the fallback square around the gaze, as a fraction of the shorter image side.
   private let fallbackSide: CGFloat = 0.35
+
+  // MARK: YOLO11n
+
+  struct Detection: Sendable {
+    // Normalized to the camera image, origin top-left.
+    var box: CGRect
+    var label: String
+    var confidence: Float
+  }
+
+  // Compiled into the app as YOLO11n.mlmodelc. Nil if it isn't there or won't load.
+  private lazy var detector: VNCoreMLModel? = {
+    guard let url = Bundle.main.url(forResource: "YOLO11n", withExtension: "mlmodelc") else {
+      lastError = "no YOLO11n model in the app"
+      NSLog("NABI detector: \(lastError), using saliency and classification")
+      return nil
+    }
+    do {
+      let config = MLModelConfiguration()
+      config.computeUnits = .all
+      let model = try VNCoreMLModel(for: MLModel(contentsOf: url, configuration: config))
+      NSLog("NABI detector: YOLO11n")
+      return model
+    } catch {
+      lastError = "YOLO11n load: \(error)"
+      NSLog("NABI detector: \(lastError), using saliency and classification")
+      return nil
+    }
+  }()
+
+  // COCO classes that aren't a thing to point at: the wearer's own hands and arms show up as
+  // "person", and the table under everything as "dining table".
+  static let skippedClasses: Set<String> = ["person", "dining table"]
+
+  /// Every object YOLO11n finds in the frame, with its name. Nil when the model isn't
+  /// available, so the caller can fall back to saliency and classification.
+  func detect(in image: CGImage) -> [Detection]? {
+    guard let detector else { return nil }
+    let request = VNCoreMLRequest(model: detector)
+    // The model takes 384x640, close to the 360x640 frames, so stretching to fit is slight
+    // and keeps Vision's normalized boxes relative to the whole frame.
+    request.imageCropAndScaleOption = .scaleFill
+    do {
+      try VNImageRequestHandler(cgImage: image, orientation: .up).perform([request])
+    } catch {
+      lastError = "detect: \(error)"
+      return []
+    }
+    let found = (request.results as? [VNRecognizedObjectObservation] ?? []).compactMap { o -> Detection? in
+      guard let top = o.labels.first, top.confidence >= minConfidence,
+            !Self.skippedClasses.contains(top.identifier) else { return nil }
+      // Vision boxes are normalized with the origin bottom-left; flip to top-left.
+      let b = o.boundingBox
+      return Detection(
+        box: CGRect(x: b.minX, y: 1 - b.maxY, width: b.width, height: b.height),
+        label: Self.displayName(top.identifier), confidence: top.confidence)
+    }
+    lastDebug = "\(image.width)x\(image.height) yolo=" + found.map { "\($0.label):\(String(format: "%.2f", $0.confidence))" }.joined(separator: ",")
+    return found
+  }
+
+  // MARK: Apple Vision fallback
 
   // A one-line summary of the last analysis, for logs.
   private(set) var lastDebug = ""
@@ -142,6 +209,9 @@ nonisolated final class GazeVision: @unchecked Sendable {
     "pot_cooking": "pot", "light_bulb": "light bulb", "iron_clothing": "iron",
     "tea_drink": "tea", "sticky_note": "sticky note", "credit_card": "card",
     "play_card": "playing card", "eyeglasses": "glasses", "timepiece": "watch",
+    // YOLO11n (COCO) names.
+    "cell phone": "phone", "sports ball": "ball", "potted plant": "plant",
+    "hair drier": "hair dryer", "wine glass": "glass", "tv": "screen",
   ]
 
   static func displayName(_ identifier: String) -> String {
