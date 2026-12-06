@@ -498,20 +498,21 @@ final class NabiModel {
 // The glasses display covers a small window of what the camera sees. Calibration describes
 // that window in the camera image (normalized, origin top-left): its center, which is also
 // the gaze point, and its width as a fraction of the camera image width. Measured by eye on
-// Ray-Ban Display: the window is about the right half of the camera image, because the camera
-// sits at the left end of the frame and the display is in the right lens.
+// Ray-Ban Display: the window is about the right half of the camera image and a little below
+// the middle, because the camera sits at the left end of the frame and the display is in the
+// right lens.
 //
-// The window's height is worked out rather than guessed. Camera and display pixels are both
-// square, so the same angle spans the same share of each image's width and height. With the
-// 360x640 camera frame and the 240x150 dot field, a window half the camera width (180 px) is
-// 180 * 150 / 240 = 112.5 px tall, 0.18 of the frame height. So a step across the camera image
-// moves the dot 2x across the field, while a step down moves it 5.7x. One shared scale for
-// both axes can't fit that. Height stretch is there in case lens distortion bends it.
+// The window's height is worked out rather than guessed. The display is 600x600, a square of
+// about 14 degrees a side (20 degrees diagonal), and camera pixels are square, so the window is
+// as tall as it is wide in camera pixels: width * 360 / 640 of the frame height for the 360x640
+// stream. Height stretch is there in case lens distortion bends it.
+//
+// The dot is drawn in a 240x150 field that fills only the top of the display (fieldOnDisplay),
+// with the label below it, so a camera point goes to display coordinates and then to the field.
 struct Calibration: Equatable, Codable {
-  // Set by eye on Ray-Ban Display: the window sits a little below the middle of the frame.
   var centerX: Double = 0.75
   var centerY: Double = 0.6
-  var width: Double = 0.5
+  var width: Double = 0.45
   var heightStretch: Double = 1
   // Camera frame width / height, taken from the frames. 360x640 is the low resolution stream.
   // Not saved: it comes from the stream each run.
@@ -519,22 +520,32 @@ struct Calibration: Equatable, Codable {
 
   private enum CodingKeys: String, CodingKey { case centerX, centerY, width, heightStretch }
 
+  // Where the dot field sits on the 600x600 display, from the layout in send(): 20 px padding
+  // left and right, 8 px on top, and the 240x150 image filled to 560 px wide, so 350 px tall.
+  static let fieldOnDisplay = CGRect(x: 20.0 / 600, y: 8.0 / 600, width: 560.0 / 600, height: 350.0 / 600)
+
   var gaze: CGPoint { CGPoint(x: centerX, y: centerY) }
 
-  // Window height as a fraction of the camera image height.
-  var height: Double {
-    let field = DisplayContent.fieldSize
-    return width * cameraAspect * Double(field.height / field.width) * heightStretch
-  }
+  // Display window height as a fraction of the camera image height.
+  var height: Double { width * cameraAspect * heightStretch }
 
-  // The camera region the dot field covers, for drawing on the phone.
+  // The camera region the whole display covers, for drawing on the phone.
   var window: CGRect {
     CGRect(x: centerX - width / 2, y: centerY - height / 2, width: width, height: height)
   }
 
+  // The camera region the dot field covers: the only place the dot can be.
+  var fieldWindow: CGRect {
+    let w = window, f = Self.fieldOnDisplay
+    return CGRect(
+      x: w.minX + f.minX * w.width, y: w.minY + f.minY * w.height,
+      width: f.width * w.width, height: f.height * w.height)
+  }
+
   // A camera point to a spot on the dot field, 0...1 on both axes when inside it.
   func toDisplay(_ p: CGPoint) -> CGPoint {
-    CGPoint(x: 0.5 + (p.x - centerX) / width, y: 0.5 + (p.y - centerY) / height)
+    let f = fieldWindow
+    return CGPoint(x: (p.x - f.minX) / f.width, y: (p.y - f.minY) / f.height)
   }
 
   // Whether a camera point lands inside the glasses display square.
@@ -543,8 +554,8 @@ struct Calibration: Equatable, Codable {
     return (0...1).contains(d.x) && (0...1).contains(d.y)
   }
 
-  // A new key, so values saved by the old gaze/spread/offset sliders aren't misread.
-  private static let key = "calibration.window"
+  // A new key, so values saved by older versions of these sliders aren't misread.
+  private static let key = "calibration.display"
 
   static func load() -> Calibration {
     guard let data = UserDefaults.standard.data(forKey: key),
@@ -567,7 +578,9 @@ nonisolated struct FakeVision: Sendable {
 
   private func cupBox(_ s: Double, gaze: CGPoint) -> CGRect {
     let x = gaze.x + 0.12 * sin(s * 0.6)
-    return CGRect(x: x - 0.09, y: gaze.y + 0.02 - 0.05, width: 0.18, height: 0.1)
+    // A little above the gaze: the dot field is the top of the display, so the gaze point
+    // sits near its bottom edge.
+    return CGRect(x: x - 0.09, y: gaze.y - 0.02 - 0.05, width: 0.18, height: 0.1)
   }
   private func mouseBox(gaze: CGPoint) -> CGRect {
     CGRect(x: gaze.x - 0.05, y: gaze.y - 0.035, width: 0.1, height: 0.07)
@@ -674,8 +687,9 @@ struct CameraView: View {
   let target: GazeTarget?
   let locked: Bool
   let gaze: CGPoint
-  // The part of the camera image the glasses display covers.
+  // The parts of the camera image the glasses display and its dot field cover.
   let window: CGRect
+  let field: CGRect
 
   var body: some View {
     SwiftUI.Image(uiImage: frame).resizable().scaledToFit()
@@ -686,6 +700,10 @@ struct CameraView: View {
             .stroke(Color.yellow.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
             .frame(width: window.width * w, height: window.height * h)
             .position(x: window.midX * w, y: window.midY * h)
+          Rectangle()
+            .stroke(Color.yellow.opacity(0.4), lineWidth: 1)
+            .frame(width: field.width * w, height: field.height * h)
+            .position(x: field.midX * w, y: field.midY * h)
           if let target {
             let b = target.box
             Rectangle()
@@ -730,7 +748,8 @@ struct ContentView: View {
             if let frame = model.cameraFrame {
               CameraView(
                 frame: frame, target: model.target, locked: model.locked,
-                gaze: model.calibration.gaze, window: model.calibration.window)
+                gaze: model.calibration.gaze, window: model.calibration.window,
+                field: model.calibration.fieldWindow)
             } else {
               SwiftUI.Text("Camera").foregroundStyle(.gray)
             }
@@ -767,7 +786,7 @@ struct ContentView: View {
 
         DisclosureGroup("Calibrate the dot", isExpanded: $showCalibration) {
           VStack(alignment: .leading, spacing: 8) {
-            SwiftUI.Text("The dashed box on the camera view is what the glasses display covers. Look at an object and move these until the dot sits on it.")
+            SwiftUI.Text("On the camera view the dashed box is the glasses display and the faint box inside is where the dot can go. Look at an object and move these until the dot sits on it.")
               .font(.caption).foregroundStyle(.secondary)
             CalibrationSlider(label: "Gaze left/right", value: $model.calibration.centerX, range: 0.3...1.0)
             CalibrationSlider(label: "Gaze up/down", value: $model.calibration.centerY, range: 0.1...0.9)
