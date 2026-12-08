@@ -2,9 +2,10 @@ Item,Purpose,Qty,Unit price (CAD),Line total (CAD),Supplier,Source,Notes
 Meta Ray-Ban Display with Meta Neural Band,"Camera, in-lens display and gesture input",1,1149.00,1149.00,Meta Store Canada,https://www.meta.com/ca/ai-glasses/meta-ray-ban-display/,Canadian price per https://mobilesyrup.com/2026/09/23/meta-ray-ban-display-launch-in-canada-for-1149/
 SO-ARM101 Pro Servo Motor Kit,"Servos for the 12 V follower arm and 7.4 V leader arm, two driver boards, cables",1,349.86,349.86,Seeed Studio,https://www.seeedstudio.com/SO-101-Low-Cost-AI-Arm-Kit-Pro-p-6427.html,US$249.90 at 1.40 CAD/USD. Printed parts not included
 12 V 5 A DC power supply,Follower arm power,1,30.36,30.36,RobotShop Canada,https://ca.robotshop.com/products/power-supply-12vdc-5a,Seeed lists the follower arm's supply as 12 V 2 A. The SO-ARM100 BOM calls for 5 A or more with 12 V servos
-"PLA filament, 1.75 mm, 1 kg, white",Arm parts and custom mounts,2,19.99,39.98,3D Printing Canada,https://3dprintingcanada.com/products/white-canadian-made-basic-pla-filament-1-75mm-1kg,
-Logitech C270 HD Webcam,Overhead view of the workspace,1,39.99,39.99,Logitech Canada,https://www.logitech.com/en-ca/shop/p/c270-hd-webcam.960-000694,
+"PLA filament, 1.75 mm, 1 kg, white",Arm parts and overhead camera mount,2,19.99,39.98,3D Printing Canada,https://3dprintingcanada.com/products/white-canadian-made-basic-pla-filament-1-75mm-1kg,
+Saylas N51A 2.5K USB Webcam (2.5K/110° option),Overhead view of the workspace,1,23.99,23.99,Amazon.ca,https://www.amazon.ca/dp/B0HMH91KNJ,"110° view, 1/4"" tripod socket, comes with a tripod. Ships from Amazon. Held by Nabi's tripod-plate top part (hardware/overhead_cam_mount), not the upstream hinge"
+"Bolt, 1/4""-20 x 1/2"", socket head",Holds the webcam on the camera mount,1,1.00,1.00,Hardware store,,"Estimate. Any 1/4""-20 bolt 1/2"" long works; a longer one bottoms out in the tripod socket"
 Shipping,,1,50.00,50.00,,,"Estimate, including duties on the Seeed order"
-Subtotal,,,,1659.19,,,
-HST (13%),,,,215.69,,,
-Total,,,,1874.88,,,
+Subtotal,,,,1644.19,,,
+HST (13%),,,,213.74,,,
+Total,,,,1857.93,,,

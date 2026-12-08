@@ -4,7 +4,7 @@ Nabi received a CA$2,000 grant from Western University in November 2026. This pa
 
 ## Budget
 
-The [parts list](../hardware/bom.csv) comes to CA$1,874.88 with shipping and HST, which leaves CA$125.12 of the grant for a broken servo or a price change. To keep shipping inside its CA$50 estimate, buy the glasses in person at a Meta store in Toronto, or check that online shipping is free.
+The [parts list](../hardware/bom.csv) comes to CA$1,857.93 with shipping and HST, which leaves CA$142.07 of the grant for a broken servo or a price change. To keep shipping inside its CA$50 estimate, buy the glasses in person at a Meta store in Toronto, or check that online shipping is free.
 
 The wrist camera and the emergency stop button are left out. The scripted version doesn't use a wrist camera, and the follower arm's power is cut by unplugging its 12 V supply ([safety.md](safety.md)). If the learned policy goes ahead and money is left, a wrist camera is bought then.
 
@@ -13,7 +13,7 @@ Things to confirm before ordering:
 - **What the grant covers.** Whether HST and shipping count, the deadline for submitting receipts, and whether parts become Western's property.
 - **The leader arm's power supply.** The wiring needs a 5 V supply for the leader arm. Seeed's page doesn't say whether the Pro kit includes one. If it doesn't, a 5 V 3 A supply costs about CA$15.
 - **The Apple developer account.** A free account can install the app on our own iPhone, but apps expire after seven days and some entitlements aren't available. Meta's CameraAccess sample asks for the Hotspot Configuration and Access Wi-Fi Information entitlements, which a free account may not be able to sign. If that needs the paid program (US$99 a year), it doesn't fit the budget, so ask Western's engineering faculty for a seat on a university team first.
-- **3D printer access.** About 1 kg of PLA goes into the two arms. If no printer is available, Seeed sells the printed parts for US$29.90, about the same as the filament budget. Check whether that covers one arm or both. The custom mounts would still need printing.
+- **3D printer access.** About 1 kg of PLA goes into the two arms. If no printer is available, Seeed sells the printed parts for US$29.90, about the same as the filament budget. Check whether that covers one arm or both. The overhead camera mount would still need printing.
 - **The glasses' return policy.** The glasses are the most expensive part and the least certain one. If the first test (Phase 1) shows the toolkit can't do what Nabi needs, knowing the return window matters.
 
 ## What the glasses can do
@@ -86,7 +86,7 @@ This runs alongside Phase 1 and doesn't depend on the glasses.
 
 Jan 5 to Feb 1.
 
-- Print the ArUco mat and the camera mast, and calibrate the homography from the overhead camera to the table.
+- Print the ArUco mat and the [overhead camera mount](../hardware/README.md#printed-parts), and calibrate the homography from the overhead camera to the table.
 - Run the detector on the overhead view.
 - Set up the WebSocket between the phone and the laptop. Messages: `candidate`, `confirm` (label, crop, embedding), `stop`, `status`.
 - Match the confirmed object across the two views.

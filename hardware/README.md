@@ -24,11 +24,28 @@ flowchart LR
 
 The servos on each arm are daisy-chained on one bus. The follower arm's 12 V supply stays within reach of the person supervising: unplugging it cuts power to the moving arm without touching the laptop or the camera.
 
-## Custom parts
+## Printed parts
 
-These will be designed in OpenSCAD and published in this folder under the CERN-OHL-S v2 licence.
+Both arms are printed from the upstream SO-101 files. The only other parts are the overhead camera mount and the table mat.
+
+The overhead camera stands on a post next to the arm, about 45 cm tall, and looks down at the table. The post is based on the SO-ARM100 project's [overhead webcam mount](https://github.com/TheRobotStudio/SO-ARM100/tree/main/Optional/Overhead_Cam_Mount_Webcam) (Apache-2.0), which is three printed parts held together with eight of the M2 screws that come with the servos:
+
+| Part | Source |
+|---|---|
+| `arm_base.stl` | Upstream, unchanged. The follower arm sits on it, so the clamps that hold the arm down hold the post too, and the camera is always in the same place relative to the arm |
+| `cam_mount_bottom.stl` | Upstream, unchanged. The lower half of the post |
+| [`overhead_cam_mount/cam_mount_top_tripod.stl`](overhead_cam_mount/cam_mount_top_tripod.stl) | Nabi's replacement for upstream's `cam_mount_top.stl`. Same post, with a flat plate on top instead of a hinge |
+
+Upstream's top part ends in a hinge that only fits the XPCAM N5 webcam. Nabi's top part ends in an 8 mm plate with a 6.8 mm hole in front of the post, braced by a gusset on each side. A 1/4"-20 × 1/2" bolt goes up through the hole into the webcam's tripod socket, and the webcam's own hinge tilts it down at the table. Any webcam with a tripod socket fits. Nabi uses the Saylas N51A (see [bom.csv](bom.csv)), which has a 110° view.
+
+![Side and top views of the tripod-plate top part](overhead_cam_mount/preview.png)
+
+[`overhead_cam_mount/build.py`](overhead_cam_mount/build.py) makes the part: it downloads upstream's top part from a pinned commit, cuts it off below the hinge and adds the plate. Change the sizes at the top of the file and run it again to make a different version. Print it lying on its side, like the upstream post, so the plate and gussets need no supports.
+
+Set the webcam to 640 × 480 at 30 fps. Higher resolutions only slow down detection.
 
 | Part | Purpose |
 |---|---|
-| Overhead camera mast | Clamps to the table and holds the webcam above the workspace |
-| ArUco table mat | Printable sheet with four markers and an outline for the arm's base |
+| ArUco table mat | A paper sheet, printed at exact scale, with four markers and an outline for the arm's base |
+
+Nabi's own designs in this folder, including the camera mount's top part, are published under the CERN-OHL-S v2 licence. The top part is derived from the SO-ARM100 design, which stays under Apache-2.0.

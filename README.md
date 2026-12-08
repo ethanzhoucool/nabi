@@ -170,11 +170,11 @@ It only builds for the simulator. It does not sign the app or run tests.
 | Meta Ray-Ban Display with Meta Neural Band | Camera, in-lens display, gesture input | 1,149 |
 | SO-ARM101 Pro servo kit | 12 V follower arm, plus a leader arm for recording demonstrations | 350 |
 | 12 V 5 A power supply | Powers the follower arm | 30 |
-| PLA filament, 2 kg | Arm parts and custom mounts | 40 |
-| USB webcam | Overhead view of the table | 40 |
+| PLA filament, 2 kg | Arm parts and overhead camera mount | 40 |
+| USB webcam and bolt | Overhead view of the table | 25 |
 | Shipping | Estimate, including duties on the Seeed order | 50 |
 
-With shipping and 13% HST the total comes to CA$1,875. Sources and notes for every line are in [hardware/bom.csv](hardware/bom.csv), and [hardware/README.md](hardware/README.md) covers the arm, the wiring and the custom parts. You also need an iPhone on iOS 17.2 or later, a laptop and access to a 3D printer.
+With shipping and 13% HST the total comes to CA$1,858. Sources and notes for every line are in [hardware/bom.csv](hardware/bom.csv), and [hardware/README.md](hardware/README.md) covers the arm, the wiring and the printed parts. You also need an iPhone on iOS 17.2 or later, a laptop and access to a 3D printer.
 
 ## Testing plan
 
@@ -216,7 +216,7 @@ The phases, dates and decision points are in [docs/plan.md](docs/plan.md).
 ```
 app/        iPhone app (XcodeGen project, Swift sources)
 docs/       design notes, build plan, test plan, safety
-hardware/   bill of materials, wiring, custom parts
+hardware/   bill of materials, wiring, printed parts
 robot/      arm control with LeRobot, safety limit checks and tests
 ```
 
