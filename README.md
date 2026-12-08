@@ -194,12 +194,20 @@ The full protocol is in [docs/evaluation.md](docs/evaluation.md). Testing with p
 
 The arm runs on small hobby servos and moves slowly. It hands objects over at table height, away from the face. Software limits its speed and the space it can reach, and unplugging its 12 V supply cuts its power. [docs/safety.md](docs/safety.md) goes through each hazard and how it is handled.
 
+## Progress
+
+Work in progress. Latest updates first.
+
+**December 2026: arm parts printed.** The 3D-printed parts for the SO-101 follower and leader arms are done. Next is assembling them with the servos and calibrating both arms in LeRobot.
+
+![Printed SO-101 arm parts laid out on a table](docs/images/2026-12-printed-arm-parts.jpg)
+
 ## Roadmap
 
 The phases, dates and decision points are in [docs/plan.md](docs/plan.md).
 
 - [ ] Order parts and set up the toolkit with Meta's mock device
-- [ ] Print, assemble and calibrate both arms in LeRobot
+- [ ] Print, assemble and calibrate both arms in LeRobot (printing done)
 - [ ] iPhone app showing the glasses' camera feed and a test dot on the display
 - [ ] Test streaming, display updates and Neural Band input together, and how well a calibrated dot lines up with real objects
 - [ ] Submit the ethics application
