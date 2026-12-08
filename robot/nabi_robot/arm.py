@@ -93,7 +93,7 @@ class NabiArm:
     def stop(self) -> None:
         """Stop moving and hold the current position.
 
-        This is a software stop. The hardware emergency stop button is the backup.
+        This is a software stop. Unplugging the 12 V supply is the backup.
         """
         self._stop_requested = True
         if self._robot is not None:

@@ -75,5 +75,5 @@ The follower arm's 12 V servos are rated at 30 kg·cm, and Seeed lists a 500 g p
 | Scripted grasps fail on some shapes | Limit version 1 to shapes that work, log the failures, and use them to train the learned policy |
 | Neural Band input is still a beta feature in the toolkit | The prototype runs on our own glasses in Developer Mode and isn't published, so beta features are allowed. The phone app is the backup. The touchpad is limited, because the toolkit keeps tap and tap-and-hold for its own session controls |
 | The display can't keep up with the camera stream | Show a still card of candidates with labels instead of a moving dot, or show them on the phone. See the decision table in the [build plan](plan.md#phase-1-glasses-test) |
-| A pinch to stop is the same event as a pinch to confirm | Any pinch while the arm moves means stop. The phone app has a stop button, and the hardware emergency stop stays in reach |
+| A pinch to stop is the same event as a pinch to confirm | Any pinch while the arm moves means stop. The phone app has a stop button, and the follower arm's 12 V plug stays in reach |
 | The arm is too weak | Measure payload first and choose test objects to fit |

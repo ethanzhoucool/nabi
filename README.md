@@ -171,11 +171,10 @@ It only builds for the simulator. It does not sign the app or run tests.
 | SO-ARM101 Pro servo kit | 12 V follower arm, plus a leader arm for recording demonstrations | 350 |
 | 12 V 5 A power supply | Powers the follower arm | 30 |
 | PLA filament, 2 kg | Arm parts and custom mounts | 40 |
-| USB webcam and wrist camera | Overhead and wrist views | 82 |
-| Emergency stop button | Cuts power to the arm | 38 |
+| USB webcam | Overhead view of the table | 40 |
 | Shipping | Estimate, including duties on the Seeed order | 50 |
 
-With shipping and 13% HST the total comes to CA$1,965. The wrist camera is only needed for the learned grasp policy, so its purchase is put off until then (see the [build plan](docs/plan.md#budget)). Sources and notes for every line are in [hardware/bom.csv](hardware/bom.csv), and [hardware/README.md](hardware/README.md) covers the arm, the wiring and the custom parts. You also need an iPhone on iOS 17.2 or later, a laptop and access to a 3D printer.
+With shipping and 13% HST the total comes to CA$1,875. Sources and notes for every line are in [hardware/bom.csv](hardware/bom.csv), and [hardware/README.md](hardware/README.md) covers the arm, the wiring and the custom parts. You also need an iPhone on iOS 17.2 or later, a laptop and access to a 3D printer.
 
 ## Testing plan
 
@@ -187,13 +186,13 @@ Ten light household objects, set out four to six at a time in five layouts, for 
 | The overhead camera finds the same object | 95% |
 | Pick and handover succeed | 80% |
 | Median time from confirming to handover | 25 s or less |
-| The arm stops on a stop pinch or the emergency stop button | Every time, within 0.5 s |
+| The arm stops on a stop pinch or the phone's stop button | Every time, within 0.5 s |
 
 The full protocol is in [docs/evaluation.md](docs/evaluation.md). Testing with people who have limited hand mobility will only start after ethics approval.
 
 ## Safety
 
-The arm runs on small hobby servos and moves slowly. It hands objects over at table height, away from the face. Software limits its speed and the space it can reach, and a latching emergency stop button cuts its power. [docs/safety.md](docs/safety.md) goes through each hazard and how it is handled.
+The arm runs on small hobby servos and moves slowly. It hands objects over at table height, away from the face. Software limits its speed and the space it can reach, and unplugging its 12 V supply cuts its power. [docs/safety.md](docs/safety.md) goes through each hazard and how it is handled.
 
 ## Roadmap
 

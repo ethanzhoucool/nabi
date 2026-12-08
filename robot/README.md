@@ -35,7 +35,7 @@ On Apple Silicon, PyTorch needs macOS 14 or newer.
 
 ## First run with the kit
 
-Do these steps for the follower arm and then the leader arm. The follower uses `--robot.*` flags and the leader uses `--teleop.*` flags. Keep the follower's 12 V supply behind the emergency stop button, as in [hardware/README.md](../hardware/README.md#wiring).
+Do these steps for the follower arm and then the leader arm. The follower uses `--robot.*` flags and the leader uses `--teleop.*` flags. Keep the follower's 12 V plug within reach, as in [hardware/README.md](../hardware/README.md#wiring).
 
 ### 1. Find the ports
 
@@ -75,7 +75,7 @@ lerobot-teleoperate \
     --teleop.type=so101_leader --teleop.port=<leader port> --teleop.id=nabi_leader
 ```
 
-Moving the leader by hand should move the follower. Follow the testing rules in [docs/safety.md](../docs/safety.md#rules-for-testing): nobody at the table, and a second person at the emergency stop.
+Moving the leader by hand should move the follower. Follow the testing rules in [docs/safety.md](../docs/safety.md#rules-for-testing): nobody at the table, and a second person at the 12 V plug.
 
 ## Safety limits (Phase 2)
 

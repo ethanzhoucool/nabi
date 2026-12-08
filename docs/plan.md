@@ -4,14 +4,9 @@ Nabi received a CA$2,000 grant from Western University in November 2026. This pa
 
 ## Budget
 
-The [parts list](../hardware/bom.csv) comes to CA$1,965.35 with shipping and HST, which leaves CA$34.65 of the grant. That is too little to cover a broken servo or a price change, so two changes are made before ordering:
+The [parts list](../hardware/bom.csv) comes to CA$1,874.88 with shipping and HST, which leaves CA$125.12 of the grant for a broken servo or a price change. To keep shipping inside its CA$50 estimate, buy the glasses in person at a Meta store in Toronto, or check that online shipping is free.
 
-| Change | Effect |
-|---|---|
-| Delay the wrist camera (CA$42.00 + HST) until the learned grasp policy starts. The scripted version doesn't use it | Margin rises to about CA$82 |
-| Buy the glasses in person at a Meta store in Toronto, or check that online shipping is free | The CA$50 shipping estimate only has to cover the other orders: Seeed, with duties, and four Canadian suppliers |
-
-If the learned policy goes ahead and money is left, the wrist camera is bought then. If the margin is used up, the overhead webcam can be any USB webcam already on hand.
+The wrist camera and the emergency stop button are left out. The scripted version doesn't use a wrist camera, and the follower arm's power is cut by unplugging its 12 V supply ([safety.md](safety.md)). If the learned policy goes ahead and money is left, a wrist camera is bought then.
 
 Things to confirm before ordering:
 
@@ -39,7 +34,7 @@ Three things matter for the design:
 
 1. **The dot has to be drawn as an image.** The display can't place an element at an arbitrary point, so the phone draws a 600×600 picture with the dot in the right place and sends it as an `Image`. Meta warns that large images lag over Bluetooth ([display overview](https://wearables.developer.meta.com/docs/develop/dat/display-overview/)), and no update rate is published. The image is mostly black, so it should compress well, but this has to be measured.
 2. **Camera and display together is a known issue.** Meta's known issues page says display updates are delayed while a capture is transferred from the Ray-Ban Display, and suggests not combining the two ([known issues](https://wearables.developer.meta.com/docs/develop/dat/knownissues/)). It isn't clear whether this applies to continuous streaming or only to photo capture. One developer reported 40 to 100 ms display updates while streaming ([amanshah0729/vision](https://github.com/amanshah0729/vision)), which would be fine.
-3. **Stopping uses the same pinch as confirming.** A `.select` while the arm moves means stop. The hardware emergency stop button stays as the backup, and the phone app gets a large stop button too.
+3. **Stopping uses the same pinch as confirming.** A `.select` while the arm moves means stop. The phone app gets a large stop button too, and unplugging the follower arm's 12 V supply is the last resort.
 
 Phase 1 tests all three before anything else is built on the glasses side.
 
@@ -51,7 +46,7 @@ Dates assume the arm kit arrives from Seeed in early December, about two to thre
 
 Nov 10 to Nov 23.
 
-- Confirm the items above, then order the arm kit, power supply, filament and emergency stop. The arm kit goes first because it has the longest shipping time.
+- Confirm the items above, then order the arm kit, power supply, filament and webcam. The arm kit goes first because it has the longest shipping time.
 - Buy the glasses.
 - Create the Xcode project in `app/`, add the toolkit as a Swift package (`https://github.com/facebook/meta-wearables-dat-ios`) and get the `CameraAccess` and `DisplayAccess` samples running with the mock device.
 - Set up the Python environment for LeRobot in `robot/`.
@@ -81,7 +76,7 @@ One app that streams the camera, runs a detector, sends the dot image to the dis
 From delivery, likely early December. Assembly may run past exams into early January.
 
 - Print and assemble both arms, and calibrate them in LeRobot.
-- Wire the emergency stop into the follower arm's 12 V line and test that it cuts power.
+- Place the follower arm's 12 V supply so its plug is within reach of the person supervising.
 - Set the speed limits, the workspace box and the gripper torque cap from [safety.md](safety.md).
 - Measure the payload at full reach and settle the object list.
 
@@ -103,7 +98,7 @@ Feb 2 to Mar 1.
 
 - Inverse kinematics from the SO-101 URDF.
 - Scripted pick and handover as listed in [design.md](design.md#picking-and-handing-over).
-- Stop on pinch, on the phone's stop button, on a dropped connection and on the hardware button.
+- Stop on pinch, on the phone's stop button, and on a dropped connection.
 - First full run: look, pinch, pick, hand over.
 
 ### Phase 5: evaluation
@@ -118,7 +113,7 @@ Mar 2 to Mar 29.
 
 April, around exams.
 
-- Buy the wrist camera, record demonstrations with the leader arm and train an ACT policy in LeRobot.
+- Buy a wrist camera, record demonstrations with the leader arm and train an ACT policy in LeRobot.
 - Write up the results and receipts for the grant report.
 
 ## Spending log

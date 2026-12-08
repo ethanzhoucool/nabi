@@ -14,16 +14,15 @@ The servos come from the SO-ARM101 Pro kit. The follower arm, which does the pic
 
 ```mermaid
 flowchart LR
-    psu12[12 V 5 A supply] --> estop[Emergency stop button] --> fb[Follower motor board]
+    psu12[12 V 5 A supply] --> fb[Follower motor board]
     fb --> fs[6 x STS3215 12 V servos]
     psu5[5 V supply] --> lb[Leader motor board] --> ls[6 x STS3215 7.4 V servos]
     fb -- USB-C --> laptop[Laptop]
     lb -- USB-C --> laptop
     webcam[Overhead webcam] -- USB --> laptop
-    wrist[Wrist camera] -- USB --> laptop
 ```
 
-The servos on each arm are daisy-chained on one bus. The emergency stop button sits on the follower arm's 12 V line, so it cuts power to the moving arm without touching the laptop or the cameras. It latches when pressed and has to be twisted to reset, so the arm stays off until someone turns it back on. The button is rated for 10 A, twice what the supply can deliver.
+The servos on each arm are daisy-chained on one bus. The follower arm's 12 V supply stays within reach of the person supervising: unplugging it cuts power to the moving arm without touching the laptop or the camera.
 
 ## Custom parts
 
@@ -33,6 +32,3 @@ These will be designed in OpenSCAD and published in this folder under the CERN-O
 |---|---|
 | Overhead camera mast | Clamps to the table and holds the webcam above the workspace |
 | ArUco table mat | Printable sheet with four markers and an outline for the arm's base |
-| Handover cradle | Marks the handover point and catches an object released early |
-| Emergency stop enclosure | Holds the 22 mm button on the table, within reach of the user and the person supervising |
-| Wrist camera mount | Only needed if no existing mount fits the Seeed wrist camera |
