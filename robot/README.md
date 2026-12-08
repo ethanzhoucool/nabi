@@ -2,7 +2,7 @@
 
 Arm control for Nabi. This drives the SO-101 follower arm from the laptop over USB with [LeRobot](https://github.com/huggingface/lerobot).
 
-Status: Phase 0. The environment installs and the safety checks pass their tests, but nothing here has run on a real arm yet. The safety limits in `nabi_robot/config.py` are not set, so the code refuses to move the arm until they are filled in during Phase 2.
+Status: Phase 0. The follower arm is built, its servos have their ids and it is calibrated (December 2026). It has been driven with a PS4 controller through `tools/gamepad_teleop.py`, but not yet through `NabiArm`. The safety limits in `nabi_robot/config.py` are not set, so `NabiArm` refuses to move the arm until they are filled in during Phase 2.
 
 ## What's here
 
@@ -15,6 +15,7 @@ Status: Phase 0. The environment installs and the safety checks pass their tests
 | `nabi_robot/arm.py` | `NabiArm`, a small wrapper around LeRobot's `SO101Follower` |
 | `tests/` | Tests for the checks. No hardware needed |
 | `tools/chain_setup.py` | Gives the servos their ids with the arm already built (see step 2) |
+| `tools/gamepad_teleop.py` | Drives the follower joint by joint with a PS4 controller, for trying it out |
 
 ## Set up the environment
 
@@ -87,6 +88,32 @@ lerobot-teleoperate \
 ```
 
 Moving the leader by hand should move the follower. Follow the testing rules in [docs/safety.md](../docs/safety.md#rules-for-testing): nobody at the table, and a second person at the 12 V plug.
+
+### Try the follower with a PS4 controller
+
+Before the leader arm is built, `tools/gamepad_teleop.py` drives the calibrated follower joint by joint. It needs `pygame`, which is in `requirements.txt`. Pair the controller over Bluetooth first: hold Share, then PS, until the light bar double-flashes, then connect it in System Settings → Bluetooth.
+
+```bash
+python tools/gamepad_teleop.py --dry-run    # controller only: prints the targets
+python tools/gamepad_teleop.py <follower port>
+```
+
+| Control | Joint |
+|---|---|
+| Hold L1 | Nothing moves without it. Let go and the arm holds still |
+| Left stick left/right | Base |
+| Left stick up/down | Shoulder |
+| Right stick up/down | Elbow |
+| Right stick left/right | Wrist roll |
+| D-pad up/down | Wrist flex |
+| R2 / L2 | Open / close the gripper |
+| Options | Quit. Torque goes off and the arm drops, so hold it first |
+
+Joints move at up to 40°/s and stay 5° inside the calibrated range. Each servo's goal is set to where it already is before torque comes on, so nothing jumps at start. `--debug` prints what the controller and arm report.
+
+On macOS, SDL's HIDAPI driver kept dropping a Bluetooth DualShock 4 and adding it again every second or two, so the script uses the system driver (`SDL_JOYSTICK_HIDAPI=0`). It also sets `SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1`, because a terminal program is never the frontmost app and SDL ignores the controller otherwise.
+
+This script is for trying the arm out. It doesn't go through `NabiArm` or the Phase 2 limits, so stay next to the arm and the 12 V plug.
 
 ## Safety limits (Phase 2)
 

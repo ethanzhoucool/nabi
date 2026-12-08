@@ -31,6 +31,7 @@ orderly-set==5.5.0
 packaging==26.3
 pillow==13.0.0
 pluggy==1.7.0
+pygame==2.6.1
 Pygments==2.21.0
 pynput==1.8.2
 pyobjc-core==13.0
