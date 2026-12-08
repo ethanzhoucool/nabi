@@ -30,6 +30,16 @@ final class NabiModel {
   var locked = false
   var visionMs = 0
   var detectorName = ""
+  // The target's distance in meters, from its size (DepthEstimator), smoothed. Nil when unknown.
+  var targetDepth: Double?
+  // The two-distance setup: the first spot saved, and a note on how it is going.
+  var calibrationSample: Calibration.Sample?
+  // The latest smoothed distance of the target, before the 0.05 step that targetDepth waits for.
+  @ObservationIgnored private var measuredDepth: Double?
+  var calibrationNote = ""
+
+  // The calibration as it applies to the current target, for drawing on the phone.
+  var viewCalibration: Calibration { calibration.at(depth: targetDepth) }
 
   // Calibration: how a point in the camera image maps onto the glasses display.
   var calibration = Calibration.load() {
@@ -45,6 +55,8 @@ final class NabiModel {
   @ObservationIgnored private var inputTask: Task<Void, Never>?
   @ObservationIgnored private let vision = GazeVision()
   @ObservationIgnored private let tracker = TargetTracker()
+  // Used on visionQueue only, like the tracker.
+  @ObservationIgnored private let depthSmoother = DepthSmoother()
   @ObservationIgnored private let visionQueue = DispatchQueue(label: "nabi.vision", qos: .userInitiated)
   @ObservationIgnored private var visionBusy = false
   @ObservationIgnored private var lastVisionAt: Double = 0
@@ -280,6 +292,7 @@ final class NabiModel {
     let calibration = self.calibration
     let vision = self.vision
     let tracker = self.tracker
+    let smoother = self.depthSmoother
     let fake = self.fakeVision
     visionQueue.async {
       // Redrawn here, off the main thread.
@@ -290,22 +303,50 @@ final class NabiModel {
       let t0 = Self.nowMs()
       let boxes: [CGRect]
       let classify: (CGRect) -> (String, Float)?
+      // The distance of the object in a detected box (nil: unknown).
+      var depthOf: (CGRect) -> Double? = { _ in nil }
+      // The target's distance in this frame (nil: unknown, or not seen in this frame).
+      var targetDepthOf: (GazeTarget) -> Double? = { _ in nil }
       var detector = "Apple Vision"
+      let focal = calibration.focal
+      // The crop is fixed on the display window at 1 m. Following the target's distance would
+      // lock in a wrong far target: the crop slides toward it and cuts off the near objects that
+      // should win back. From 0.6 m to very far the window moves about 0.75 of the frame width
+      // and the crop is 0.675 wide, so a fixed crop covers nearly all of it.
+      let crop = calibration.at(depth: 1.0).detectionCrop(frameWidth: cg.width, frameHeight: cg.height)
       if let fake {
         detector = "fake"
         boxes = fake.boxes(at: t0, gaze: calibration.gaze)
         classify = { fake.label(for: $0, gaze: calibration.gaze) }
-      } else if let detections = vision.detect(
-        in: cg, crop: calibration.detectionCrop(frameWidth: cg.width, frameHeight: cg.height)) {
+      } else if let detections = vision.detect(in: cg, crop: crop) {
         detector = "YOLO11n"
         vision.gaze = calibration.gaze
         // YOLO11n names every box it finds, so naming a box is a lookup, not a second model.
         boxes = detections.map(\.box)
-        classify = { box in
+        let nearestDetection = { (box: CGRect) in
           detections.min {
             hypot($0.box.midX - box.midX, $0.box.midY - box.midY)
               < hypot($1.box.midX - box.midX, $1.box.midY - box.midY)
-          }.map { ($0.label, $0.confidence) }
+          }
+        }
+        // The tracker only names the target, so the second opinion (MobileCLIP) runs on one box.
+        classify = { box in nearestDetection(box).map { vision.name($0, in: cg) } }
+        // Only an exact detection has a distance. A held target's box (missed this frame) uses
+        // its smoothed distance below, never a neighbour's.
+        depthOf = { box in
+          detections.first(where: { $0.box == box }).flatMap {
+            DepthEstimator.estimate(label: $0.label, box: $0.box, focal: focal, crop: crop)
+          }
+        }
+        // Measured on this frame's detection of the target itself (same name, close by), not
+        // the tracker's smoothed box, and not some other object when the target was missed.
+        targetDepthOf = { t in
+          detections
+            // The shown name can differ from YOLO's ("pen" for "toothbrush"), so YOLO's name for
+            // the target counts too.
+            .filter { ($0.label == t.label || $0.label == vision.lastNamedYoloLabel) && hypot($0.box.midX - t.box.midX, $0.box.midY - t.box.midY) < 0.12 }
+            .min { hypot($0.box.midX - t.box.midX, $0.box.midY - t.box.midY) < hypot($1.box.midX - t.box.midX, $1.box.midY - t.box.midY) }
+            .flatMap { DepthEstimator.estimate(label: $0.label, box: $0.box, focal: focal, crop: crop) }
         }
       } else {
         vision.gaze = calibration.gaze
@@ -313,15 +354,33 @@ final class NabiModel {
         // No object boxes: try a square around the gaze point instead.
         boxes = found.isEmpty ? [vision.fallbackBox(imageSize: CGSize(width: cg.width, height: cg.height))] : found
         classify = { vision.classify(cg, region: vision.padded($0, by: 0.12)) }
+        // Saliency boxes are loose and the fallback square has a made-up size, so this path
+        // gives no distance and the window stays where it was tuned.
       }
-      let target = tracker.update(
-        boxes: boxes, gaze: calibration.gaze, locked: locked, now: t0,
-        field: calibration.fieldWindow, classify: classify)
+      let target: GazeTarget?
+      let depth: Double?
+      if fake != nil {
+        // The made-up objects are placed around the calibrated gaze point, so no parallax.
+        target = tracker.update(
+          boxes: boxes, gaze: calibration.gaze, locked: locked, now: t0,
+          field: calibration.fieldWindow, classify: classify)
+        depth = target == nil ? nil : calibration.distance
+      } else {
+        // Each object is judged against the gaze point and dot field at its own distance.
+        let heldBox = tracker.current?.box
+        let heldDepth = smoother.depth
+        let boxDepth = { (box: CGRect) in depthOf(box) ?? (box == heldBox ? heldDepth : nil) }
+        target = tracker.update(boxes: boxes, locked: locked, now: t0, view: { box in
+          let c = calibration.at(depth: boxDepth(box))
+          return (c.gaze, c.fieldWindow)
+        }, depth: boxDepth, classify: classify)
+        depth = smoother.update(label: target?.label, box: target?.box, depth: target.flatMap(targetDepthOf))
+      }
       let event = tracker.lastEvent
       let ms = Int(Self.nowMs() - t0)
       let used = detector
-      if fake == nil { FrameLog.shared.maybeSave(cg, at: t0, calibration: calibration, target: target, ms: ms) }
-      Task { @MainActor [weak self] in self?.analyzed(target, event: event, ms: ms, detector: used) }
+      if fake == nil { FrameLog.shared.maybeSave(cg, at: t0, calibration: calibration, target: target, depth: depth, ms: ms) }
+      Task { @MainActor [weak self] in self?.analyzed(target, depth: depth, event: event, ms: ms, detector: used) }
     }
   }
 
@@ -341,7 +400,7 @@ final class NabiModel {
     }.cgImage
   }
 
-  private func analyzed(_ next: GazeTarget?, event: String, ms: Int, detector: String) {
+  private func analyzed(_ next: GazeTarget?, depth: Double?, event: String, ms: Int, detector: String) {
     visionBusy = false
     visionMs = ms
     if detector != detectorName {
@@ -353,9 +412,16 @@ final class NabiModel {
       locked = false
       nabiLog("lost the locked object")
     }
-    guard next != target else { return }
+    // A new distance counts when it moves the dot by about 0.3 degrees or more (with a 10 cm
+    // baseline), which is a change of 0.05 in 1 / distance.
+    measuredDepth = depth
+    let depthMoved = depth.map { d in targetDepth.map { abs(1 / d - 1 / $0) > 0.05 } ?? true }
+      ?? (targetDepth != nil)
+    if depthMoved { targetDepth = depth }
+    guard next != target || depthMoved else { return }
     if next?.label != target?.label {
-      nabiLog("target: \(next.map { "\($0.label) \(Int($0.confidence * 100))%" } ?? "none") (\(ms) ms)")
+      let distance = depth.map { String(format: ", about %.1f m", $0) } ?? ""
+      nabiLog("target: \(next.map { "\($0.label) \(Int($0.confidence * 100))%" } ?? "none")\(distance) (\(ms) ms)")
     }
     target = next
     renderSoon()
@@ -462,6 +528,50 @@ final class NabiModel {
 
   // Stand-in for the Neural Band pinch: in the simulator it goes through the mock glasses'
   // input service, so it reaches the app the same way a real pinch would.
+  // The two-distance setup (see Calibration.solved). Each step saves where the window is for
+  // the current target at its estimated distance, after the wearer has lined the dot up on it
+  // with the gaze sliders. Using the estimate for both steps means a size estimate that is off
+  // by the same factor at both distances is off by that factor in the baseline too, and the two
+  // cancel when the dot is placed.
+  func saveCalibrationSpot() {
+    guard let target, locked else {
+      calibrationNote = "Look at a bottle or laptop and pinch to lock on it first, so the target can't change while you move the sliders."
+      return
+    }
+    guard let shown = targetDepth, let depth = measuredDepth else {
+      calibrationNote = "Nabi doesn't know how far the \(target.label) is. Use an object it knows the size of, like a bottle or laptop."
+      return
+    }
+    let here = calibration.sample(shownDepth: shown, depth: depth, label: target.label)
+    guard let first = calibrationSample else {
+      calibrationSample = here
+      calibrationNote = String(format: "Spot 1: %@ at %.1f m. Now step back to about 2 m or more from the same %@, lock on it, line the dot up again with the gaze sliders, and save spot 2.", target.label, depth, target.label)
+      return
+    }
+    if abs(1 / first.depth - 1 / here.depth) < Calibration.minInverseSpread {
+      // Keep spot 1: most likely a double tap, or not far enough yet.
+      calibrationNote = String(format: "%.1f m is too close to spot 1 (%.1f m). Move to about 2 m and save again.", depth, first.depth)
+      return
+    }
+    if first.focal != here.focal {
+      calibrationNote = "Display width changed since spot 1. Save both spots again."
+      calibrationSample = nil
+      return
+    }
+    guard let solved = calibration.solved(first, here) else {
+      calibrationNote = "That didn't give a believable eye position. Line the dot up again and save both spots."
+      calibrationSample = nil
+      return
+    }
+    calibration = solved
+    calibrationSample = nil
+    let mixed = first.label != here.label
+      ? " Spot 1 was a \(first.label) and spot 2 a \(here.label); the same object at both gives the best result." : ""
+    calibrationNote = String(
+      format: "Saved from a %@ at %.1f m and %.1f m: eye %.1f cm right of and %.1f cm below the camera.%@",
+      here.label, first.depth, here.depth, solved.baselineX * 100, solved.baselineY * 100, mixed)
+  }
+
   func pinch() { if inputs != nil, let mock { mock.services.input.select() } else { toggleLock() } }
 
   // Used by CI: lock whatever is in view, then unlock, with time for a screenshot after each.
@@ -505,7 +615,7 @@ final class NabiModel {
     defer { sending = false }
     while dirty {
       dirty = false
-      let content = DisplayContent.make(target: target, locked: locked, calibration: calibration)
+      let content = DisplayContent.make(target: target, locked: locked, calibration: calibration, depth: targetDepth)
       // Skip frames that would look the same as the one already on the glasses.
       if let lastSent, !content.differsVisibly(from: lastSent) { continue }
       await send(content)
@@ -554,25 +664,129 @@ final class NabiModel {
 //
 // The dot is drawn in a 240x150 field that fills only the top of the display (fieldOnDisplay),
 // with the label below it, so a camera point goes to display coordinates and then to the field.
+//
+// Parallax. The camera is at the left end of the frame and the display is in front of the right
+// eye, about 10 cm to its right (baselineX) and a little lower (baselineY). Seen from the eye, an
+// object at distance Z is b / Z radians further left (and up) than seen from the camera, so a
+// fixed window is only right at one distance. The sliders above set the window at `distance`;
+// at(depth:) moves it for an object at another distance:
+//   window shift = focal * baseline * (1 / Z - 1 / distance)   (camera image units)
+// which on the display is baseline * (1 / distance - 1 / Z) radians. With a 10 cm baseline,
+// tuned at 0.6 m, that is 3.8 degrees for an object at 1 m and 7.6 degrees at 3 m, on a display
+// 14.3 degrees wide, so the dot needs the object's distance (see DepthEstimator).
 struct Calibration: Equatable, Codable {
   var centerX: Double = 0.75
   var centerY: Double = 0.6
   var width: Double = 0.45
   var heightStretch: Double = 1
+  // The distance in meters the window above was set at. Calibrations saved before this field
+  // existed load with 0.6 m: the saved test frames show them in use on a laptop on a desk,
+  // which the size estimates put at 0.5 to 0.7 m.
+  var distance: Double = 0.6
+  // Where the right eye is relative to the camera, in meters: to the right and down. Estimated
+  // from the frame's shape (camera at the left end piece, eye behind the middle of the right
+  // lens); the two-distance setup measures them.
+  var baselineX: Double = 0.10
+  var baselineY: Double = 0.015
   // Camera frame width / height, taken from the frames. 360x640 is the low resolution stream.
   // Not saved: it comes from the stream each run.
   var cameraAspect: Double = 360.0 / 640.0
 
-  private enum CodingKeys: String, CodingKey { case centerX, centerY, width, heightStretch }
+  private enum CodingKeys: String, CodingKey {
+    case centerX, centerY, width, heightStretch, distance, baselineX, baselineY
+  }
+
+  init() {}
+
+  // Calibrations saved before the parallax fields existed load with their defaults.
+  init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    let d = Calibration()
+    centerX = try c.decodeIfPresent(Double.self, forKey: .centerX) ?? d.centerX
+    centerY = try c.decodeIfPresent(Double.self, forKey: .centerY) ?? d.centerY
+    width = try c.decodeIfPresent(Double.self, forKey: .width) ?? d.width
+    heightStretch = try c.decodeIfPresent(Double.self, forKey: .heightStretch) ?? d.heightStretch
+    distance = try c.decodeIfPresent(Double.self, forKey: .distance) ?? d.distance
+    baselineX = try c.decodeIfPresent(Double.self, forKey: .baselineX) ?? d.baselineX
+    baselineY = try c.decodeIfPresent(Double.self, forKey: .baselineY) ?? d.baselineY
+  }
 
   // Where the dot field sits on the 600x600 display, from the layout in send(): 20 px padding
   // left and right, 8 px on top, and the 240x150 image filled to 560 px wide, so 350 px tall.
   static let fieldOnDisplay = CGRect(x: 20.0 / 600, y: 8.0 / 600, width: 560.0 / 600, height: 350.0 / 600)
 
+  // Half the display's width as a tangent: 600 px at 42 px per degree is 14.3 degrees a side.
+  static let displayHalfTan = tan(600.0 / 42.0 / 2 * Double.pi / 180)
+
+  // Eye offsets the sliders and the two-distance setup both accept.
+  static let baselineXRange: ClosedRange<Double> = -0.05...0.20
+  static let baselineYRange: ClosedRange<Double> = -0.06...0.06
+  // How far apart two calibration spots must be, as a difference in 1 / distance. 1.0 is, for
+  // example, 0.5 m and 2 m. Closer spots make the solved eye position too sensitive to how
+  // exactly the dot was lined up: at 0.4 a half degree slip moves it about 3 cm.
+  static let minInverseSpread = 1.0
+
   var gaze: CGPoint { CGPoint(x: centerX, y: centerY) }
 
   // Display window height as a fraction of the camera image height.
   var height: Double { width * cameraAspect * heightStretch }
+
+  // The camera's focal length in normalized units (image widths and image heights per unit of
+  // tangent), from the window: the display's 14.3 degrees cover `width` of the image. With the
+  // default 0.45 on the 360x640 stream that is 646 px, a view about 31 degrees wide.
+  var focal: CGSize {
+    CGSize(width: width / (2 * Self.displayHalfTan), height: height / (2 * Self.displayHalfTan))
+  }
+
+  // This calibration with the window moved for an object `depth` meters away. With no estimate
+  // (no target, or a kind of object without a typical size) the window stays where it was
+  // tuned, so those objects behave exactly as before. See the parallax note above.
+  func at(depth: Double?) -> Calibration {
+    guard let depth else { return self }
+    let z = min(max(depth, DepthEstimator.range.lowerBound), DepthEstimator.range.upperBound)
+    let d = 1 / z - 1 / max(distance, 0.1)
+    var c = self
+    c.centerX += focal.width * baselineX * d
+    c.centerY += focal.height * baselineY * d
+    return c
+  }
+
+  // A spot where the dot sat on an object: the window center (gaze point) in effect at that
+  // object's distance, and the distance.
+  // The focal length is kept too, so a width change between the two spots is caught, and the
+  // object's name, so the wearer can be told when the two spots used different objects.
+  struct Sample: Equatable {
+    var gaze: CGPoint
+    var depth: Double
+    var focal: CGSize
+    var label: String
+  }
+
+  // `shownDepth` is the distance the window is drawn at (what the wearer lined up), `depth`
+  // the latest measured one.
+  func sample(shownDepth: Double, depth: Double, label: String) -> Sample {
+    Sample(gaze: at(depth: shownDepth).gaze, depth: depth, focal: focal, label: label)
+  }
+
+  // The two-distance setup: given the window lined up on an object at two distances, solves for
+  // the baseline (the window moves by focal * baseline * (1/Z1 - 1/Z2) between them) and keeps
+  // the nearer one as the tuned distance. Nil when the distances are too alike to tell, or the
+  // answer is not a plausible eye position.
+  func solved(_ a: Sample, _ b: Sample) -> Calibration? {
+    let dq = 1 / a.depth - 1 / b.depth
+    guard abs(dq) >= Self.minInverseSpread, a.focal == focal, b.focal == focal else { return nil }
+    let bx = Double(a.gaze.x - b.gaze.x) / (focal.width * dq)
+    let by = Double(a.gaze.y - b.gaze.y) / (focal.height * dq)
+    guard Self.baselineXRange.contains(bx), Self.baselineYRange.contains(by) else { return nil }
+    let near = a.depth < b.depth ? a : b
+    var c = self
+    c.baselineX = bx
+    c.baselineY = by
+    c.distance = near.depth
+    c.centerX = near.gaze.x
+    c.centerY = near.gaze.y
+    return c
+  }
 
   // The camera region the whole display covers, for drawing on the phone.
   var window: CGRect {
@@ -591,7 +805,9 @@ struct Calibration: Equatable, Codable {
   // shaped like the model's 384x640 input so nothing is stretched. On a 360x640 frame with
   // the default window that is 243x405 px, enlarged to 384x640, so objects reach the model
   // about 1.5 times bigger than when the whole frame is squeezed in. Objects outside the crop
-  // can't get the dot anyway, since it only shows inside the display.
+  // can't get the dot anyway, since it only shows inside the display. The app calls this on
+  // at(depth:) for the current target's distance (the tuned window with no target), so the crop
+  // follows the window as it moves with distance.
   func detectionCrop(frameWidth: Int, frameHeight: Int) -> CGRect {
     let fw = Double(max(frameWidth, 1)), fh = Double(max(frameHeight, 1))
     let aspect = Double(GazeVision.detectorAspect)
@@ -666,11 +882,14 @@ struct DisplayContent: Equatable {
 
   static let fieldSize = CGSize(width: 240, height: 150)
 
-  static func make(target: GazeTarget?, locked: Bool, calibration: Calibration) -> DisplayContent {
+  // depth: the target's distance in meters (nil: unknown). The camera and the eye see the
+  // object from about 10 cm apart, so where it is on the display depends on its distance.
+  static func make(target: GazeTarget?, locked: Bool, calibration: Calibration, depth: Double?) -> DisplayContent {
     guard let target else {
       return DisplayContent(dot: nil, locked: false, title: "Look at an object", subtitle: "Nabi finds what is in front of you")
     }
-    let p = calibration.toDisplay(target.box.dotAnchor(in: calibration.fieldWindow) ?? target.center)
+    let view = calibration.at(depth: depth)
+    let p = view.toDisplay(target.box.dotAnchor(in: view.fieldWindow) ?? target.center)
     let percent = Int((target.confidence * 100).rounded())
     return DisplayContent(
       dot: p, locked: locked, title: target.label.capitalized,
@@ -837,10 +1056,12 @@ struct ContentView: View {
         ZStack {
           Color.black
           if let frame = model.cameraFrame {
+            // The display window where it is for the target's distance, so the box shows what
+            // the glasses cover at that distance and the dot stays on the object.
+            let view = model.viewCalibration
             CameraView(
               frame: frame, target: model.target, locked: model.locked,
-              gaze: model.calibration.gaze, window: model.calibration.window,
-              field: model.calibration.fieldWindow)
+              gaze: view.gaze, window: view.window, field: view.fieldWindow)
           } else {
             SwiftUI.Text("Camera").foregroundStyle(.gray)
           }
@@ -860,6 +1081,9 @@ struct ContentView: View {
         HStack {
           SwiftUI.Text(model.target.map { "\($0.label) (\(Int($0.confidence * 100))%)" } ?? "No target")
             .font(.headline)
+          if model.target != nil, let depth = model.targetDepth {
+            SwiftUI.Text(String(format: "%.1f m", depth)).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+          }
           Spacer()
           SwiftUI.Text("\(model.detectorName.isEmpty ? "vision" : model.detectorName) \(model.visionMs) ms").font(.caption).foregroundStyle(.secondary)
         }
@@ -870,13 +1094,42 @@ struct ContentView: View {
 
         DisclosureGroup("Calibrate the dot", isExpanded: $showCalibration) {
           VStack(alignment: .leading, spacing: 8) {
-            SwiftUI.Text("On the camera view the yellow dashed square is the glasses display and the red box inside is where the dot can go. Look at an object and move these until the dot sits on it.")
+            SwiftUI.Text("On the camera view the yellow dashed square is the glasses display and the red box inside is where the dot can go. Both move with the target's distance, because the camera sits about 10 cm left of your right eye. Look at an object and move the gaze sliders until the dot sits on it.")
               .font(.caption).foregroundStyle(.secondary)
-            CalibrationSlider(label: "Gaze left/right", value: $model.calibration.centerX, range: 0.3...1.0)
-            CalibrationSlider(label: "Gaze up/down", value: $model.calibration.centerY, range: 0.1...0.9)
+            CalibrationSlider(label: "Gaze left/right", value: $model.calibration.centerX, range: 0...1)
+            CalibrationSlider(label: "Gaze up/down", value: $model.calibration.centerY, range: 0...1)
             CalibrationSlider(label: "Display width", value: $model.calibration.width, range: 0.2...0.9)
             CalibrationSlider(label: "Height stretch", value: $model.calibration.heightStretch, range: 0.5...2)
-            SwiftUI.Button("Reset") { model.calibration = Calibration() }
+            SwiftUI.Text(String(
+              format: "Eye %.1f cm right of and %.1f cm below the camera, gaze tuned at %.1f m.",
+              model.calibration.baselineX * 100, model.calibration.baselineY * 100, model.calibration.distance))
+              .font(.caption).foregroundStyle(.secondary)
+            DisclosureGroup("Set the eye position by hand") {
+              CalibrationSlider(label: "Gaze set at (m)", value: $model.calibration.distance, range: 0.2...3)
+              CalibrationSlider(label: "Eye right (m)", value: $model.calibration.baselineX, range: Calibration.baselineXRange)
+              CalibrationSlider(label: "Eye down (m)", value: $model.calibration.baselineY, range: Calibration.baselineYRange)
+            }
+            .font(.caption)
+            SwiftUI.Text("Two-distance setup: put a bottle or laptop about half a meter away. Pinch to lock on it, line the dot up with the gaze sliders, and tap Save spot 1. Then step back to about 2 m from the same object, lock on it, line the dot up again, and tap Save spot 2.")
+              .font(.caption).foregroundStyle(.secondary)
+            HStack {
+              SwiftUI.Button(model.calibrationSample == nil ? "Save spot 1" : "Save spot 2") { model.saveCalibrationSpot() }
+                .buttonStyle(.bordered)
+              if model.calibrationSample != nil {
+                SwiftUI.Button("Discard spot 1") {
+                  model.calibrationSample = nil
+                  model.calibrationNote = ""
+                }
+              }
+            }
+            if !model.calibrationNote.isEmpty {
+              SwiftUI.Text(model.calibrationNote).font(.caption)
+            }
+            SwiftUI.Button("Reset") {
+              model.calibration = Calibration()
+              model.calibrationSample = nil
+              model.calibrationNote = ""
+            }
           }
         }
       }

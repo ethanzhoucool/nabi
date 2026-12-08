@@ -11,7 +11,8 @@ import Vision
 //
 // The main path is YOLO11n (Ultralytics, AGPL-3.0), an object detector for 80 everyday
 // classes, bundled as YOLO11n.mlpackage and run through Vision: one pass gives tight boxes
-// with names. If the model is missing or won't load, the older Apple Vision path runs:
+// with names. COCO's 80 names miss many everyday things, so the one object the dot is on gets
+// a second opinion from MobileCLIP (see ObjectNamer and name(_:in:)). If the model is missing or won't load, the older Apple Vision path runs:
 //   1. Objectness saliency proposes boxes around distinct objects.
 //   2. The box the gaze point falls in wins (the smallest one, if several overlap); else the
 //      box nearest the gaze point, if it is close enough; else a fixed square around the gaze.
@@ -116,6 +117,33 @@ nonisolated final class GazeVision: @unchecked Sendable {
     }
     lastDebug = "\(Int(pixels.width))x\(Int(pixels.height)) crop yolo=" + found.map { "\($0.label):\(String(format: "%.2f", $0.confidence))" }.joined(separator: ",")
     return found
+  }
+
+  // MARK: Naming the target
+
+  // MobileCLIP names for the target (see ObjectNamer). Nil if its files are missing or the
+  // model won't load, and then the YOLO names are used as they are.
+  private lazy var namer: ObjectNamer? = {
+    let n = ObjectNamer()
+    nabiLog(n == nil ? "namer: no MobileCLIP, using YOLO names" : "namer: MobileCLIP-S0")
+    return n
+  }()
+
+  // The YOLO name of the detection last named by name(_:in:), so the caller can find the
+  // target's detection again when the shown name differs from YOLO's.
+  private(set) var lastNamedYoloLabel: String?
+  // A one-line note on the last naming decision, for logs.
+  private(set) var lastNameDebug = ""
+
+  /// The name to show for `detection`, the target, in `image` (the frame it was found in):
+  /// YOLO's name when it is a reliable class and YOLO is sure, else what MobileCLIP says when it
+  /// is clear, else a fallback. Call it only for the target: it caches per track.
+  func name(_ detection: Detection, in image: CGImage) -> (String, Float) {
+    lastNamedYoloLabel = detection.label
+    guard let namer else { return (detection.label, detection.confidence) }
+    let named = namer.name(image, box: detection.box, yoloLabel: detection.label, yoloConfidence: detection.confidence)
+    lastNameDebug = "\(detection.label) \(Int(detection.confidence * 100))%: \(namer.lastDebug)"
+    return named
   }
 
   // MARK: Apple Vision fallback

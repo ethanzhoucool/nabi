@@ -18,6 +18,10 @@ import Foundation
 // call it from one queue.
 nonisolated final class TargetTracker: @unchecked Sendable {
   private(set) var current: GazeTarget?
+  // How much farther than the object under the gaze a candidate must be estimated to count as
+  // hidden behind it. 2 leaves room for size estimates that are off (a keyboard reads about
+  // 1 m next to a 0.6 m laptop).
+  var occlusionRatio = 2.0
 
   // A challenger must be this much closer to the gaze point (as a fraction of the current
   // object's distance) to count, for this many analyses in a row.
@@ -58,19 +62,43 @@ nonisolated final class TargetTracker: @unchecked Sendable {
     boxes: [CGRect], gaze: CGPoint, locked: Bool, now: Double,
     field: CGRect, classify: (CGRect) -> (String, Float)?
   ) -> GazeTarget? {
+    update(boxes: boxes, locked: locked, now: now, view: { _ in (gaze, field) }, classify: classify)
+  }
+
+  /// The same, with the gaze point and dot field worked out per box. The camera and the eye
+  /// are about 10 cm apart, so where the gaze point and the display fall in the camera image
+  /// depends on how far away the object is (see Calibration.at(depth:)): a far object the
+  /// wearer looks at sits further left in the camera image than a near one.
+  /// - view: the gaze point and dot field (normalized camera coordinates) for an object in
+  ///   this box, at that object's distance.
+  func update(
+    boxes: [CGRect], locked: Bool, now: Double,
+    view: (CGRect) -> (gaze: CGPoint, field: CGRect),
+    depth: (CGRect) -> Double? = { _ in nil },
+    classify: (CGRect) -> (String, Float)?
+  ) -> GazeTarget? {
     lastEvent = ""
-    let onDisplay = { (b: CGRect) in b.dotAnchor(in: field) != nil }
+    func onDisplay(_ b: CGRect) -> Bool { b.dotAnchor(in: view(b).field) != nil }
+    func score(_ b: CGRect) -> CGFloat { frontScore(b, view(b).gaze) }
+    // The line of sight stops at the nearest object it hits. Anything estimated well behind
+    // that object is hidden by it, so a small object whose distance is overestimated (a short
+    // bottle read as a tall one) can't take the dot from the laptop in front of it.
+    let hit = boxes.filter { distanceToBox($0, view($0).gaze) == 0 }.compactMap(depth).min()
+    func hidden(_ b: CGRect) -> Bool {
+      guard let hit, let z = depth(b) else { return false }
+      return z > hit * occlusionRatio
+    }
     let nearest = boxes
-      .filter { distanceToBox($0, gaze) <= acquireDistance && onDisplay($0) }
-      .min { frontScore($0, gaze) < frontScore($1, gaze) }
+      .filter { distanceToBox($0, view($0).gaze) <= acquireDistance && onDisplay($0) && !hidden($0) }
+      .min { score($0) < score($1) }
 
     if let cur = current {
       if let match = bestMatch(for: cur.box, in: boxes), onDisplay(match) {
         lastSeenAt = now
         // Is something else clearly more in front?
         if !locked, let n = nearest, iou(n, match) < 0.3,
-           frontScore(match, gaze) > settledDistance,
-           frontScore(n, gaze) < frontScore(match, gaze) * challengeRatio {
+           score(match) > settledDistance,
+           score(n) < score(match) * challengeRatio {
           if let c = challenger, iou(c, n) > 0.3 { challengerCount += 1 } else { challengerCount = 1 }
           challenger = n
           if challengerCount >= challengeFrames, let next = acquire(n, classify: classify, now: now) {

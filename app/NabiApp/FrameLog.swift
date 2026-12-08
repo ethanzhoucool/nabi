@@ -35,13 +35,16 @@ nonisolated final class FrameLog: @unchecked Sendable {
     var label: String?
     var confidence: Float?
     var box: [Double]?
+    // The target's estimated distance in meters (nil: unknown). The dot was drawn with the
+    // calibration moved for it (Calibration.at(depth:)).
+    var depth: Double?
     var ms: Int
     // Seconds since 1970, so frames can be put in order.
     var time: Double
   }
 
   // Called from the vision queue only.
-  func maybeSave(_ image: CGImage, at now: Double, calibration: Calibration, target: GazeTarget?, ms: Int) {
+  func maybeSave(_ image: CGImage, at now: Double, calibration: Calibration, target: GazeTarget?, depth: Double?, ms: Int) {
     guard now - lastAt >= everyMs else { return }
     lastAt = now
     let n = index % keep
@@ -49,7 +52,7 @@ nonisolated final class FrameLog: @unchecked Sendable {
     let record = Record(
       calibration: calibration, label: target?.label, confidence: target?.confidence,
       box: target.map { [$0.box.minX, $0.box.minY, $0.box.width, $0.box.height].map(Double.init) },
-      ms: ms, time: Date().timeIntervalSince1970)
+      depth: depth, ms: ms, time: Date().timeIntervalSince1970)
     let folder = self.folder
     queue.async {
       let name = String(format: "%03d", n)
