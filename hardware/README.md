@@ -28,6 +28,8 @@ The servos on each arm are daisy-chained on one bus. The follower arm's 12 V sup
 
 Both arms are printed from the upstream SO-101 files. The only other parts are the overhead camera mount and the table mat.
 
+Upstream has two mounting plates for the motor board, and the Pro kit needs [`Seeedstudio_Mounting_Plate_SO101.stl`](https://github.com/TheRobotStudio/SO-ARM100/blob/main/STL/SO101/Individual/Seeedstudio_Mounting_Plate_SO101.stl). The kit's board is Seeed's bus servo driver board, which has a USB-C port, a green screw terminal and a "TTL Model" label. Its four M2 holes are 16.5 × 21 mm apart, and they don't line up with `WaveShare_Mounting_Plate_SO101.stl`, which was made for Waveshare's board.
+
 The overhead camera stands on a post next to the arm, about 45 cm tall, and looks down at the table. The post is based on the SO-ARM100 project's [overhead webcam mount](https://github.com/TheRobotStudio/SO-ARM100/tree/main/Optional/Overhead_Cam_Mount_Webcam) (Apache-2.0), which is three printed parts held together with eight of the M2 screws that come with the servos:
 
 | Part | Source |
