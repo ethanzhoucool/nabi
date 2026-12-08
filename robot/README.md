@@ -74,6 +74,8 @@ lerobot-calibrate --robot.type=so101_follower --robot.port=<follower port> --rob
 lerobot-calibrate --teleop.type=so101_leader --teleop.port=<leader port> --teleop.id=nabi_leader
 ```
 
+Every joint has to reach both ends of its range before the second Enter. A joint that only went one way gets a range of about half what it should be. Nabi's follower came out at 196° to 222° for the bending joints and 141° for the gripper. If the numbers are wrong, run the command again and type `c` at the prompt to recalibrate. Pressing Enter there keeps the old file.
+
 Use `nabi_follower` as the follower id. That is `FOLLOWER_ID` in `config.py`, and `NabiArm` loads the calibration saved under that name (in `~/.cache/huggingface/lerobot/calibration/`).
 
 ### 4. Check it with the leader arm
