@@ -14,6 +14,7 @@ Status: Phase 0. The environment installs and the safety checks pass their tests
 | `nabi_robot/limits.py` | The workspace box, speed limit and gripper torque checks |
 | `nabi_robot/arm.py` | `NabiArm`, a small wrapper around LeRobot's `SO101Follower` |
 | `tests/` | Tests for the checks. No hardware needed |
+| `tools/chain_setup.py` | Gives the servos their ids with the arm already built (see step 2) |
 
 ## Set up the environment
 
@@ -55,6 +56,14 @@ New motors all start with id 1, so each one needs its own id once. The command a
 lerobot-setup-motors --robot.type=so101_follower --robot.port=<follower port>
 lerobot-setup-motors --teleop.type=so101_leader --teleop.port=<leader port>
 ```
+
+If the arm is already built, moving that one cable from servo to servo is awkward. `tools/chain_setup.py` does the same job with the board's cable left on the base servo:
+
+```bash
+python tools/chain_setup.py <port>
+```
+
+Unplug every servo-to-servo cable first, with the power off. The script gives the base servo a temporary id, then asks you to plug the links back in one at a time, from the base up, and gives each new servo its id as it appears. Turn the power off before each plug. Two new servos on the cable at once both answer at id 1, and their replies garble, so add one link at a time. The script works out where it is from the ids it finds, so it is safe to stop and run again. It assumes the SO-101 order: base, shoulder, elbow, wrist flex, wrist roll, gripper.
 
 ### 3. Calibrate
 
