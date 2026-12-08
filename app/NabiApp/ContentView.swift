@@ -24,11 +24,10 @@ final class NabiModel {
   var needsCameraPermission = false
   var previewDisplay: (any MockDisplayKit)?
 
-  // What the phone shows: the latest camera frame, the target, and the last display frame.
+  // What the phone shows: the latest camera frame and the target.
   var cameraFrame: UIImage?
   var target: GazeTarget?
   var locked = false
-  var lastDisplayFrame: UIImage?
   var visionMs = 0
   var detectorName = ""
 
@@ -80,7 +79,7 @@ final class NabiModel {
       try session.start()
       setStatus("Starting the session")
       for await state in states {
-        NSLog("NABI session state: \(state)")
+        nabiLog("session state: \(state)")
         if state == .started { break }
       }
 
@@ -92,9 +91,9 @@ final class NabiModel {
         // Chrome preview at http://127.0.0.1:9000/ with Meta's Display Simulator extension.
         do {
           let port = try await MockDeviceKit.shared.startTestServer(port: 9000)
-          NSLog("NABI test server on port \(port)")
+          nabiLog("test server on port \(port)")
         } catch {
-          NSLog("NABI test server failed: \(error)")
+          nabiLog("test server failed: \(error)")
         }
       }
       renderSoon()
@@ -133,7 +132,7 @@ final class NabiModel {
     needsRegistration = true
     setStatus("Tap Connect glasses. Developer Mode must be on for your glasses in Meta AI.")
     for await state in states {
-      NSLog("NABI registration state: \(state)")
+      nabiLog("registration state: \(state)")
       if state == .registered { break }
     }
     needsRegistration = false
@@ -149,30 +148,44 @@ final class NabiModel {
     }
   }
 
+  // Waits until the glasses show up as the active device. Real glasses can take a while (asleep,
+  // folded, not worn, still reconnecting after Meta AI hands back), so this keeps waiting and
+  // says so on screen instead of giving up. The mock gives up after 10 s.
   private func waitForActiveDevice(_ selector: AutoDeviceSelector) async throws {
-    let usesMock = self.usesMock
-    let found = await withTaskGroup(of: Bool.self) { group in
-      group.addTask {
-        for await id in selector.activeDeviceStream() {
-          NSLog("NABI active device: \(String(describing: id))")
-          if id != nil { return true }
+    let start = ContinuousClock.now
+    var attempt = 0
+    while true {
+      attempt += 1
+      let devices = Wearables.shared.devices
+      nabiLog("waiting for an active device, attempt \(attempt), known devices: \(devices.count)")
+      let found = await withTaskGroup(of: Bool.self) { group in
+        group.addTask {
+          for await id in selector.activeDeviceStream() {
+            nabiLog("active device: \(String(describing: id))")
+            if id != nil { return true }
+          }
+          nabiLog("active device stream ended")
+          return false
         }
-        return false
+        group.addTask {
+          try? await Task.sleep(for: .seconds(10))
+          return false
+        }
+        let first = await group.next() ?? false
+        group.cancelAll()
+        return first
       }
-      group.addTask {
-        try? await Task.sleep(for: .seconds(usesMock ? 10 : 60))
-        return false
-      }
-      let first = await group.next() ?? false
-      group.cancelAll()
-      return first
+      if found { return }
+      if usesMock { throw ReadyTimeout() }
+      let waited = Int((ContinuousClock.now - start).components.seconds)
+      setStatus("Still looking for your glasses (\(waited) s). Make sure they are on, unfolded, worn and connected in Meta AI.")
+      try await Task.sleep(for: .seconds(1))
     }
-    if !found { throw ReadyTimeout() }
   }
 
   private func setStatus(_ text: String) {
     status = text
-    NSLog("NABI status: \(text)")
+    nabiLog("status: \(text)")
   }
 
   // MARK: Camera and vision
@@ -180,7 +193,7 @@ final class NabiModel {
   private func startCamera(_ session: DeviceSession) async throws {
     if !usesMock {
       let status = try await Wearables.shared.checkPermissionStatus(.camera)
-      NSLog("NABI camera permission: \(status)")
+      nabiLog("camera permission: \(status)")
       if status != .granted {
         needsCameraPermission = true
         setStatus("Tap Allow camera. Meta AI will ask you to let Nabi use the glasses camera.")
@@ -191,7 +204,14 @@ final class NabiModel {
       }
     }
     // Low resolution is plenty for finding one object, and leaves room on the link.
-    let config = StreamConfiguration(videoCodec: .raw, resolution: .low, frameRate: 15)
+    // --res medium or --res high to try a sharper stream.
+    let args = CommandLine.arguments
+    var resolution = StreamingResolution.low
+    if let i = args.firstIndex(of: "--res"), i + 1 < args.count {
+      resolution = args[i + 1] == "high" ? .high : args[i + 1] == "medium" ? .medium : .low
+    }
+    nabiLog("camera resolution: \(resolution)")
+    let config = StreamConfiguration(videoCodec: .raw, resolution: resolution, frameRate: 15)
     guard let camera = try session.addCamera(config: config) else {
       setStatus("The glasses camera is not available")
       return
@@ -199,13 +219,13 @@ final class NabiModel {
     self.camera = camera
     let stream = camera.stream
     tokens.append(stream.statePublisher.listen { [weak self] state in
-      NSLog("NABI camera state: \(state)")
+      nabiLog("camera state: \(state)")
       Task { @MainActor in
         if state == .streaming { self?.setStatus("Look at an object") }
       }
     })
     tokens.append(stream.errorPublisher.listen { [weak self] error in
-      NSLog("NABI camera error: \(error)")
+      nabiLog("camera error: \(error)")
       Task { @MainActor in
         if case .deviceNotConnected = error {
           // The stream runs over Bluetooth Classic (see project.yml). On 1.0.x every failure to
@@ -228,7 +248,7 @@ final class NabiModel {
     Task {
       do {
         let status = try await Wearables.shared.requestPermission(.camera)
-        NSLog("NABI camera permission after request: \(status)")
+        nabiLog("camera permission after request: \(status)")
       } catch {
         setStatus("Camera permission failed: \(error)")
       }
@@ -248,12 +268,12 @@ final class NabiModel {
     if real, image.size.height > 0 {
       let aspect = Double(image.size.width / image.size.height)
       if abs(aspect - calibration.cameraAspect) > 0.01 {
-        NSLog("NABI camera frame \(Int(image.size.width))x\(Int(image.size.height))")
+        nabiLog("camera frame \(Int(image.size.width))x\(Int(image.size.height))")
         calibration.cameraAspect = aspect
       }
     }
     let now = Self.nowMs()
-    guard !visionBusy, now - lastVisionAt > 120, let cg = Self.standardized(image) else { return }
+    guard !visionBusy, now - lastVisionAt > 120 else { return }
     visionBusy = true
     lastVisionAt = now
     let locked = self.locked
@@ -262,6 +282,11 @@ final class NabiModel {
     let tracker = self.tracker
     let fake = self.fakeVision
     visionQueue.async {
+      // Redrawn here, off the main thread.
+      guard let cg = Self.standardized(image) else {
+        Task { @MainActor [weak self] in self?.visionBusy = false }
+        return
+      }
       let t0 = Self.nowMs()
       let boxes: [CGRect]
       let classify: (CGRect) -> (String, Float)?
@@ -291,19 +316,20 @@ final class NabiModel {
       }
       let target = tracker.update(
         boxes: boxes, gaze: calibration.gaze, locked: locked, now: t0,
-        inSquare: { calibration.isOnDisplay($0) }, classify: classify)
+        field: calibration.fieldWindow, classify: classify)
       let event = tracker.lastEvent
       let ms = Int(Self.nowMs() - t0)
       let used = detector
+      if fake == nil { FrameLog.shared.maybeSave(cg, at: t0, calibration: calibration, target: target, ms: ms) }
       Task { @MainActor [weak self] in self?.analyzed(target, event: event, ms: ms, detector: used) }
     }
   }
 
   // Camera frames can come in a pixel layout Vision misreads, so each frame is redrawn into a
-  // plain 8-bit sRGB image first, at most 480 pixels wide, which is plenty for one object and
+  // plain 8-bit sRGB image first, at most 720 pixels wide, which is plenty for one object and
   // keeps Vision fast.
-  private static func standardized(_ image: UIImage) -> CGImage? {
-    let scale = min(1, 480 / max(image.size.width, 1))
+  nonisolated private static func standardized(_ image: UIImage) -> CGImage? {
+    let scale = min(1, 720 / max(image.size.width, 1))
     let size = CGSize(width: (image.size.width * scale).rounded(), height: (image.size.height * scale).rounded())
     guard size.width > 0, size.height > 0 else { return nil }
     let format = UIGraphicsImageRendererFormat()
@@ -319,17 +345,17 @@ final class NabiModel {
     visionBusy = false
     visionMs = ms
     if detector != detectorName {
-      NSLog("NABI detector in use: \(detector)")
+      nabiLog("detector in use: \(detector)")
       detectorName = detector
     }
-    if !event.isEmpty { NSLog("NABI tracker: \(event)") }
+    if !event.isEmpty { nabiLog("tracker: \(event)") }
     if next == nil && locked {
       locked = false
-      NSLog("NABI lost the locked object")
+      nabiLog("lost the locked object")
     }
     guard next != target else { return }
     if next?.label != target?.label {
-      NSLog("NABI target: \(next.map { "\($0.label) \(Int($0.confidence * 100))%" } ?? "none") (\(ms) ms)")
+      nabiLog("target: \(next.map { "\($0.label) \(Int($0.confidence * 100))%" } ?? "none") (\(ms) ms)")
     }
     target = next
     renderSoon()
@@ -359,7 +385,7 @@ final class NabiModel {
   private func startInputs(_ session: DeviceSession) {
     do {
       guard let inputs = try session.addInputs() else {
-        NSLog("NABI inputs unavailable, using phone buttons only")
+        nabiLog("inputs unavailable, using phone buttons only")
         return
       }
       self.inputs = inputs
@@ -367,7 +393,7 @@ final class NabiModel {
       // Real glasses never send Back: the Neural Band Back gesture closes the app on the
       // glasses and ends the session (Meta, issue #349).
       tokens.append(inputs.errorPublisher.listen { [weak self] error in
-        NSLog("NABI inputs error: \(error)")
+        nabiLog("inputs error: \(error)")
         Task { @MainActor in
           if error == .communicationError {
             // A short Bluetooth stall: input resumes on its own, and late events are dropped.
@@ -382,7 +408,7 @@ final class NabiModel {
         for await event in events { self?.handle(event) }
       }
     } catch {
-      NSLog("NABI addInputs failed: \(error)")
+      nabiLog("addInputs failed: \(error)")
     }
   }
 
@@ -410,11 +436,11 @@ final class NabiModel {
   private func handle(_ event: InputEvent) {
     switch event {
     case .select(_, let ts):
-      if isLate(ts) { NSLog("NABI dropped late pinch"); return }
-      NSLog("NABI input: select")
+      if isLate(ts) { nabiLog("dropped late pinch"); return }
+      nabiLog("input: select")
       toggleLock()
     case .nav(let direction, _, _):
-      NSLog("NABI input: nav \(direction) (unused)")
+      nabiLog("input: nav \(direction) (unused)")
     default:
       // Drags come with every pinch; Back never reaches apps on real glasses.
       break
@@ -424,12 +450,12 @@ final class NabiModel {
   func toggleLock() {
     if locked {
       locked = false
-      NSLog("NABI unlocked")
+      nabiLog("unlocked")
     } else if let target {
       locked = true
-      NSLog("NABI locked: \(target.label)")
+      nabiLog("locked: \(target.label)")
     } else {
-      NSLog("NABI pinch with nothing to lock")
+      nabiLog("pinch with nothing to lock")
     }
     renderSoon()
   }
@@ -455,7 +481,7 @@ final class NabiModel {
     tokens.append(display.statePublisher.listen { cont.yield($0) })
     display.start()
     for await state in displayStates {
-      NSLog("NABI display state: \(state)")
+      nabiLog("display state: \(state)")
       if state == .started { break }
     }
   }
@@ -503,13 +529,12 @@ final class NabiModel {
     do {
       try await display.send(view)
     } catch {
-      NSLog("NABI send failed: \(error)")
+      nabiLog("send failed: \(error)")
       return
     }
     let d = start.duration(to: .now).components
     let ms = Int(Double(d.seconds) * 1000 + Double(d.attoseconds) / 1e15)
-    NSLog("NABI frame sent in \(ms) ms: \(content.title)")
-    lastDisplayFrame = field
+    nabiLog("frame sent in \(ms) ms: \(content.title)")
   }
 }
 
@@ -585,12 +610,6 @@ struct Calibration: Equatable, Codable {
     return CGPoint(x: (p.x - f.minX) / f.width, y: (p.y - f.minY) / f.height)
   }
 
-  // Whether a camera point lands inside the glasses display square.
-  func isOnDisplay(_ p: CGPoint) -> Bool {
-    let d = toDisplay(p)
-    return (0...1).contains(d.x) && (0...1).contains(d.y)
-  }
-
   // A new key, so values saved by older versions of these sliders aren't misread.
   private static let key = "calibration.display"
 
@@ -651,7 +670,7 @@ struct DisplayContent: Equatable {
     guard let target else {
       return DisplayContent(dot: nil, locked: false, title: "Look at an object", subtitle: "Nabi finds what is in front of you")
     }
-    let p = calibration.toDisplay(target.center)
+    let p = calibration.toDisplay(target.box.dotAnchor(in: calibration.fieldWindow) ?? target.center)
     let percent = Int((target.confidence * 100).rounded())
     return DisplayContent(
       dot: p, locked: locked, title: target.label.capitalized,
@@ -743,21 +762,57 @@ struct CameraView: View {
             .position(x: field.midX * w, y: field.midY * h)
           if let target {
             let b = target.box
+            // A faint outline of what was found; the dot is the main thing, as on the glasses.
             Rectangle()
-              .stroke(locked ? Color.red : Color.white, lineWidth: locked ? 3 : 2)
+              .stroke(Color.white.opacity(locked ? 0.6 : 0.35), lineWidth: 1)
               .frame(width: b.width * w, height: b.height * h)
               .position(x: b.midX * w, y: b.midY * h)
-            SwiftUI.Text(target.label)
-              .font(.caption.bold()).padding(4)
-              .background(locked ? Color.red : Color.black.opacity(0.6))
+            // The same dot the glasses show, at the same spot (see DisplayContent.make and
+            // drawField): on the part of the object that is on the display, kept off the edge.
+            let a = target.box.dotAnchor(in: field) ?? target.center
+            let d = CGPoint(x: (a.x - field.minX) / field.width, y: (a.y - field.minY) / field.height)
+            let inside = (0.04...0.96).contains(d.x) && (0.04...0.96).contains(d.y)
+            let p = CGPoint(
+              x: (field.minX + min(max(d.x, 0.04), 0.96) * field.width) * w,
+              y: (field.minY + min(max(d.y, 0.06), 0.94) * field.height) * h)
+            FloatingDot(locked: locked, small: !inside)
+              .position(p)
+              .animation(.easeOut(duration: 0.15), value: p)
+            SwiftUI.Text(locked ? "\(target.label) (locked)" : target.label)
+              .font(.caption.bold()).padding(.horizontal, 6).padding(.vertical, 3)
+              .background(Capsule().fill(locked ? Color.red : Color.black.opacity(0.6)))
               .foregroundStyle(.white)
-              .position(x: b.midX * w, y: max(b.minY * h - 12, 10))
+              .fixedSize()
+              .position(x: p.x, y: p.y + 22)
           }
           Circle().stroke(Color.yellow, lineWidth: 1.5)
             .frame(width: 14, height: 14)
             .position(x: gaze.x * w, y: gaze.y * h)
         }
       }
+  }
+}
+
+// The red dot as the glasses draw it: a soft red glow, a white rim and a red center, with a
+// white ring when locked, and smaller when the target is off the display.
+struct FloatingDot: View {
+  let locked: Bool
+  let small: Bool
+
+  var body: some View {
+    let r: CGFloat = small ? 6 : 9
+    let red = Color(red: 1, green: 0.23, blue: 0.19)
+    ZStack {
+      Circle().fill(red.opacity(0.12)).frame(width: (r + 9) * 2, height: (r + 9) * 2)
+      Circle().fill(red.opacity(0.22)).frame(width: (r + 5) * 2, height: (r + 5) * 2)
+      Circle().fill(red.opacity(0.35)).frame(width: (r + 2) * 2, height: (r + 2) * 2)
+      Circle().fill(Color.white).frame(width: r * 2, height: r * 2)
+      Circle().fill(red).frame(width: (r - 2.5) * 2, height: (r - 2.5) * 2)
+      if locked {
+        Circle().stroke(Color.white, lineWidth: 2).frame(width: (r + 7) * 2, height: (r + 7) * 2)
+      }
+    }
+    .allowsHitTesting(false)
   }
 }
 
@@ -778,37 +833,29 @@ struct ContentView: View {
           SwiftUI.Button("Allow camera") { model.requestCameraPermission() }.buttonStyle(.borderedProminent)
         }
 
-        HStack(alignment: .top, spacing: 10) {
-          // What the glasses camera sees.
-          ZStack {
-            Color.black
-            if let frame = model.cameraFrame {
-              CameraView(
-                frame: frame, target: model.target, locked: model.locked,
-                gaze: model.calibration.gaze, window: model.calibration.window,
-                field: model.calibration.fieldWindow)
-            } else {
-              SwiftUI.Text("Camera").foregroundStyle(.gray)
-            }
+        // What the glasses camera sees, with the dot drawn where the glasses show it.
+        ZStack {
+          Color.black
+          if let frame = model.cameraFrame {
+            CameraView(
+              frame: frame, target: model.target, locked: model.locked,
+              gaze: model.calibration.gaze, window: model.calibration.window,
+              field: model.calibration.fieldWindow)
+          } else {
+            SwiftUI.Text("Camera").foregroundStyle(.gray)
           }
-          .aspectRatio(9.0 / 16.0, contentMode: .fit)
-          .clipShape(RoundedRectangle(cornerRadius: 10))
-
-          // What the glasses display shows.
-          ZStack {
-            Color.black
-            if let display = model.previewDisplay {
-              DisplayPreview(display: display)
-            } else if let frame = model.lastDisplayFrame {
-              SwiftUI.Image(uiImage: frame).resizable().scaledToFit()
-            } else {
-              SwiftUI.Text("Display").foregroundStyle(.gray)
-            }
-          }
-          .aspectRatio(1, contentMode: .fit)
-          .clipShape(RoundedRectangle(cornerRadius: 10))
         }
-        .frame(maxHeight: 300)
+        .aspectRatio(9.0 / 16.0, contentMode: .fit)
+        .frame(maxHeight: 560)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+
+        // The mock glasses (simulator) have no lenses to look through, so show their display.
+        if let display = model.previewDisplay {
+          DisplayPreview(display: display)
+            .aspectRatio(1, contentMode: .fit)
+            .frame(maxHeight: 200)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+        }
 
         HStack {
           SwiftUI.Text(model.target.map { "\($0.label) (\(Int($0.confidence * 100))%)" } ?? "No target")

@@ -3,11 +3,16 @@ import Foundation
 
 // Decides which object the dot sits on, frame after frame.
 //
+// "In front" means close to the gaze point and small: the distance from the gaze point to the
+// box (zero when the gaze is inside it) plus a little for the box's size. So with the gaze on a
+// laptop's keys, the keyboard wins over the laptop, and a bottle right next to the gaze wins
+// over the wall behind it.
+//
 // The dot sticks to an object. It moves to a different one only when:
-//   - the current object leaves the display square (its spot would fall off the glasses
-//     display), or it hasn't been seen for holdMs, or
-//   - another object is clearly more directly in front (much closer to the gaze point) for
-//     several frames in a row. A locked target never switches this way.
+//   - no part of the current object is on the glasses display any more, or it hasn't been
+//     seen for holdMs, or
+//   - another object is clearly more in front for several frames in a row. A locked target
+//     never switches this way.
 //
 // Plain CoreGraphics and Foundation so it also runs in a Mac test harness. Not thread-safe:
 // call it from one queue.
@@ -18,11 +23,13 @@ nonisolated final class TargetTracker: @unchecked Sendable {
   // object's distance) to count, for this many analyses in a row.
   var challengeRatio: CGFloat = 0.6
   var challengeFrames = 3
-  // Within this distance of the gaze point, the current object is "in front" already and
-  // can't be challenged.
+  // With a front score this low the current object is "in front" already and can't be
+  // challenged.
   var settledDistance: CGFloat = 0.06
-  // An object near the gaze point (or containing it) can become the target from this far.
-  var acquireDistance: CGFloat = 0.18
+  // An object whose box is this close to the gaze point (or contains it) can become the target.
+  var acquireDistance: CGFloat = 0.15
+  // How much a box's size (square root of its area, normalized) adds to its front score.
+  var sizeWeight: CGFloat = 0.25
   // How long a target survives without being seen.
   var holdMs: Double = 1200
   // How many recent labels vote on the name.
@@ -45,21 +52,20 @@ nonisolated final class TargetTracker: @unchecked Sendable {
 
   /// - boxes: candidate object boxes in this frame (normalized, origin top-left).
   /// - classify: names the object in a box, or nil if unsure.
-  /// - inSquare: whether a camera point lands inside the glasses display square.
+  /// - field: the camera region the dot can be drawn in (Calibration.fieldWindow). Objects with
+  ///   no part inside it can't get the dot.
   func update(
     boxes: [CGRect], gaze: CGPoint, locked: Bool, now: Double,
-    inSquare: (CGPoint) -> Bool, classify: (CGRect) -> (String, Float)?
+    field: CGRect, classify: (CGRect) -> (String, Float)?
   ) -> GazeTarget? {
     lastEvent = ""
-    // Only objects whose dot would land on the display: the display window is short, so an
-    // object within acquireDistance of the gaze can still be above or below it.
+    let onDisplay = { (b: CGRect) in b.dotAnchor(in: field) != nil }
     let nearest = boxes
-      .filter { $0.contains(gaze) || distance($0.center, gaze) <= acquireDistance }
-      .filter { inSquare($0.center) }
+      .filter { distanceToBox($0, gaze) <= acquireDistance && onDisplay($0) }
       .min { frontScore($0, gaze) < frontScore($1, gaze) }
 
     if let cur = current {
-      if let match = bestMatch(for: cur.box, in: boxes), inSquare(match.center) {
+      if let match = bestMatch(for: cur.box, in: boxes), onDisplay(match) {
         lastSeenAt = now
         // Is something else clearly more in front?
         if !locked, let n = nearest, iou(n, match) < 0.3,
@@ -78,8 +84,8 @@ nonisolated final class TargetTracker: @unchecked Sendable {
         follow(match, locked: locked, classify: classify)
         return current
       }
-      // Not matched in this frame, or it left the display square.
-      let leftSquare = !inSquare(cur.center)
+      // Not matched in this frame, or it left the display.
+      let leftSquare = !onDisplay(cur.box)
       if !leftSquare && now - lastSeenAt <= holdMs {
         return current  // hold through a missed frame or two
       }
@@ -128,19 +134,30 @@ nonisolated final class TargetTracker: @unchecked Sendable {
   }
 
   // The box in this frame that is most likely the same object as `box`.
+  // Boxes more than twice or less than half its size are a different object, such as the laptop
+  // around a keyboard: when the keyboard is missed for a frame the target holds instead of
+  // sliding onto the laptop.
   private func bestMatch(for box: CGRect, in boxes: [CGRect]) -> CGRect? {
-    if let byOverlap = boxes.max(by: { iou($0, box) < iou($1, box) }), iou(byOverlap, box) > 0.2 {
+    let area = max(box.width * box.height, 1e-6)
+    let similar = boxes.filter { (0.5...2).contains($0.width * $0.height / area) }
+    if let byOverlap = similar.max(by: { iou($0, box) < iou($1, box) }), iou(byOverlap, box) > 0.2 {
       return byOverlap
     }
-    let near = boxes.min { distance($0.center, box.center) < distance($1.center, box.center) }
+    let near = similar.min { distance($0.center, box.center) < distance($1.center, box.center) }
     if let near, distance(near.center, box.center) < 0.12 { return near }
     return nil
   }
 
-  // How directly in front a box is: distance from its center to the gaze point, halved when
-  // the gaze point is inside it.
-  private func frontScore(_ b: CGRect, _ gaze: CGPoint) -> CGFloat {
-    distance(b.center, gaze) * (b.contains(gaze) ? 0.5 : 1)
+  // How directly in front a box is, lower is better: how far the gaze point is from the box
+  // (zero inside it), plus a little for size so the smallest object under the gaze wins.
+  func frontScore(_ b: CGRect, _ gaze: CGPoint) -> CGFloat {
+    distanceToBox(b, gaze) + sizeWeight * sqrt(b.width * b.height)
+  }
+
+  private func distanceToBox(_ b: CGRect, _ p: CGPoint) -> CGFloat {
+    let dx = max(b.minX - p.x, 0, p.x - b.maxX)
+    let dy = max(b.minY - p.y, 0, p.y - b.maxY)
+    return hypot(dx, dy)
   }
 
   private func iou(_ a: CGRect, _ b: CGRect) -> CGFloat {
@@ -151,4 +168,18 @@ nonisolated final class TargetTracker: @unchecked Sendable {
   }
 
   private func distance(_ a: CGPoint, _ b: CGPoint) -> CGFloat { hypot(a.x - b.x, a.y - b.y) }
+}
+
+extension CGRect {
+  // Where the dot goes for an object in this box, given the camera region the dot field covers
+  // (both normalized): the box center when it is on the field, else the middle of the part of
+  // the box that is on the field, so a big object whose center is off the display still gets
+  // the dot. Nil when no part of the box is on the field.
+  func dotAnchor(in field: CGRect) -> CGPoint? {
+    let c = CGPoint(x: midX, y: midY)
+    if field.contains(c) { return c }
+    let visible = intersection(field)
+    guard !visible.isNull, visible.width > 0, visible.height > 0 else { return nil }
+    return CGPoint(x: visible.midX, y: visible.midY)
+  }
 }

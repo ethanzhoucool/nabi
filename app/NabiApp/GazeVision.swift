@@ -54,18 +54,18 @@ nonisolated final class GazeVision: @unchecked Sendable {
   private lazy var detector: VNCoreMLModel? = {
     guard let url = Bundle.main.url(forResource: "YOLO11n", withExtension: "mlmodelc") else {
       lastError = "no YOLO11n model in the app"
-      NSLog("NABI detector: \(lastError), using saliency and classification")
+      nabiLog("detector: \(lastError), using saliency and classification")
       return nil
     }
     do {
       let config = MLModelConfiguration()
       config.computeUnits = .all
       let model = try VNCoreMLModel(for: MLModel(contentsOf: url, configuration: config))
-      NSLog("NABI detector: YOLO11n")
+      nabiLog("detector: YOLO11n")
       return model
     } catch {
       lastError = "YOLO11n load: \(error)"
-      NSLog("NABI detector: \(lastError), using saliency and classification")
+      nabiLog("detector: \(lastError), using saliency and classification")
       return nil
     }
   }()

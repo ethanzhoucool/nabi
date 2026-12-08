@@ -7,7 +7,7 @@ struct NabiApp: App {
     do {
       try Wearables.configure()
     } catch {
-      NSLog("NABI configure failed: \(error)")
+      nabiLog("configure failed: \(error)")
     }
   }
 
@@ -19,9 +19,9 @@ struct NabiApp: App {
           Task {
             do {
               let handled = try await Wearables.shared.handleUrl(url)
-              NSLog("NABI handled url \(url): \(handled)")
+              nabiLog("handled url \(url): \(handled)")
             } catch {
-              NSLog("NABI handleUrl failed: \(error)")
+              nabiLog("handleUrl failed: \(error)")
             }
           }
         }
