@@ -45,6 +45,11 @@ RATE_HZ = 50
 SPEED_DEG_S = 40  # top joint speed with a stick fully over
 GRIPPER_SPEED = 60  # gripper is 0 (closed) to 100 (open), in units per second
 MARGIN_DEG = 5  # keep goals this far inside the calibrated range
+# A goal stays at most this far from where the joint is. If something blocks a joint (the
+# table, a joint stop, a heavy object), the goal waits for it instead of running ahead, so the
+# arm doesn't lurch to catch up once it's free. The gripper is in percent, the rest in degrees.
+LEAD = {"gripper": 15.0}
+LEAD_DEG = 8.0
 DEADZONE = 0.15
 STEPS_PER_TURN = 4096
 
@@ -203,6 +208,11 @@ def main():
 
             moving = step_targets(pad, target, limits, dt)
             if moving:
+                present = robot.get_observation()
+                for name in target:
+                    lead = LEAD.get(name, LEAD_DEG)
+                    here = present[f"{name}.pos"]
+                    target[name] = min(max(target[name], here - lead), here + lead)
                 sent = robot.send_action({f"{name}.pos": value for name, value in target.items()})
             if args.debug and time.monotonic() - last_debug > 0.5:
                 last_debug = time.monotonic()
