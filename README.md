@@ -35,15 +35,17 @@ The first version uses scripted grasps. A learned grasp policy, trained with [Le
 
 ## iPhone app
 
-The app in `app/` tests the selection step on its own, without the arm. The glasses' camera streams to the phone (`MWDATCamera`, low resolution, 15 fps). Apple Vision on the phone finds the object straight ahead and names it, and the glasses show one red dot on that object with its label. A pinch (Neural Band select) locks the target, and another pinch releases it. Swipes are not used.
+The app in `app/` tests the selection step on its own, without the arm. The glasses' camera streams to the phone (`MWDATCamera`, low resolution, 15 fps). An object detector (YOLO11n) on the phone finds the object straight ahead and names it, and the glasses show one red dot on that object with its label. A pinch (Neural Band select) locks the target, and another pinch releases it. Swipes are not used.
 
-The glasses have no eye tracking, so "looking at" means a gaze point in the camera image. It is the center by default and can be moved with the calibration sliders on the phone.
+The glasses have no eye tracking, so "looking at" means a gaze point in the camera image. It is the center of the part of the camera image that the display covers (the right half by default) and can be moved with the calibration sliders on the phone.
 
 It is built on the [Meta Wearables Device Access Toolkit](https://github.com/facebook/meta-wearables-dat-ios) (DAT) for iOS, version 1.0.1, using `MWDATCore`, `MWDATCamera`, `MWDATDisplay`, `MWDATInputs` and `MWDATMockDevice`. It needs iOS 17.2 or later.
 
 ### Finding the object
 
-[`GazeVision.swift`](app/NabiApp/GazeVision.swift) uses only Apple Vision, so there is nothing to download:
+[`GazeVision.swift`](app/NabiApp/GazeVision.swift) runs [YOLO11n](https://docs.ultralytics.com/models/yolo11/), a small object detector for 80 everyday classes (bottle, cup, phone, mouse, scissors, apple and so on), on the phone through Core ML and Vision. One pass gives each object a box and a name. "Person" (the wearer's own hands) and "dining table" are ignored. The box at the gaze point, or the nearest one to it, is the candidate. The model is `app/NabiApp/YOLO11n.mlpackage`, made by the [export workflow](.github/workflows/export-yolo.yml). YOLO11n is AGPL-3.0, unlike the rest of this repo (Apache-2.0).
+
+If the model is missing or won't load, the app falls back to Apple Vision alone:
 
 1. Objectness saliency proposes boxes around distinct objects. A box covering most of the frame is ignored.
 2. The box at the gaze point, or the nearest one to it, is the candidate. With no boxes, a square around the gaze point is used instead.
@@ -51,7 +53,7 @@ It is built on the [Meta Wearables Device Access Toolkit](https://github.com/fac
 
 Frames are redrawn at most 480 pixels wide, and Vision runs on one frame at a time, at most about 8 times a second. Frames that arrive while it is busy are skipped.
 
-On a Mac, Vision labeled the plant in Meta's sample plant video and photos consistently, at about 17 ms per frame. This was a Mac test, not a test on the phone.
+On a Mac, the Apple Vision path labeled the plant in Meta's sample plant video and photos consistently, at about 17 ms per frame. This was a Mac test, not a test on the phone. YOLO11n hasn't been timed on the phone yet.
 
 ### Keeping the dot on one object
 
@@ -81,7 +83,7 @@ Neural Band events that arrive more than 400 ms late are dropped, so a delayed p
 
 The phone shows the status, the camera frame with the target's box and the gaze point, a preview of the glasses' display, the target's label and confidence, and how long Vision took. A Lock (pinch) button does the same as a Neural Band pinch. With the mock glasses it goes through the mock's input service, so it reaches the app the same way a real pinch would.
 
-**Calibrate the dot** has sliders for gaze x and y, spread (scale) and dot offset x and y. Look at an object and move them until the dot on the glasses sits on it. The values are saved on the phone.
+**Calibrate the dot** sets the window of the camera image that the glasses display covers: its center (gaze left/right and up/down), its width, and a height stretch. The window's height follows from its width and the shapes of the camera frame and dot field, so it normally needs no tuning. On Ray-Ban Display the window starts at the right half of the camera image, because the camera is at the left end of the frame and the display is in the right lens. The phone's camera view shows the window as a dashed box. Look at an object and move the sliders until the dot on the glasses sits on it. The values are saved on the phone.
 
 ### Mock or real glasses
 
