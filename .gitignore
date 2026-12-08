@@ -2,3 +2,5 @@
 app/Nabi.xcodeproj/
 app/build/
 app/build-device/
+# Apple's MobileCLIP model, downloaded by app/get-mobileclip.sh
+app/NabiApp/MobileCLIPImage.mlpackage/

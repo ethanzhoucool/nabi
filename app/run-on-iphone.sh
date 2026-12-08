@@ -23,6 +23,7 @@ if [[ -z "${DEVICE:-}" ]]; then
   [[ -n "$DEVICE" ]] || { echo "No iPhone found. Unlock it and check it is paired in Xcode."; exit 1; }
 fi
 
+./get-mobileclip.sh
 xcodegen generate >/dev/null
 xcodebuild -project Nabi.xcodeproj -scheme Nabi -configuration Debug \
   -destination 'generic/platform=iOS' -derivedDataPath "$BUILD" -allowProvisioningUpdates \

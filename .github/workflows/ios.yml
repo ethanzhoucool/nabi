@@ -25,6 +25,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Download MobileCLIP
+        run: ./get-mobileclip.sh
+
       - name: Generate the Xcode project
         run: |
           brew install xcodegen
@@ -74,6 +77,9 @@ jobs:
         run: |
           xcodebuild -version
           xcrun simctl list devices available | grep -i iphone | head -5
+
+      - name: Download MobileCLIP
+        run: ./get-mobileclip.sh
 
       - name: Generate the Xcode project
         run: |
