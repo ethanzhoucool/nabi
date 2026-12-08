@@ -56,7 +56,7 @@ STEPS_PER_TURN = 4096
 # joint name -> (input, sign); a stick or trigger gives -1..1, buttons give -1, 0 or 1
 STICKS = {
     "shoulder_pan": (pygame.CONTROLLER_AXIS_LEFTX, 1),
-    "shoulder_lift": (pygame.CONTROLLER_AXIS_LEFTY, 1),
+    "shoulder_lift": (pygame.CONTROLLER_AXIS_LEFTY, -1),
     "elbow_flex": (pygame.CONTROLLER_AXIS_RIGHTY, 1),
     "wrist_roll": (pygame.CONTROLLER_AXIS_RIGHTX, 1),
 }
