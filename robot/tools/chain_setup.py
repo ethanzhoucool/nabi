@@ -75,11 +75,12 @@ def main(port):
                 return
             elif ids == {TEMP_ID, 2, 3, 4, 5, 6}:
                 change_id(bus, "shoulder_pan", TEMP_ID)
-            elif 1 in ids and ids <= {1, 2, 3, 4, 5, 6}:
-                # Set up already; a servo missed one scan.
+            elif 1 in ids and len(ids) > 1 and ids <= {1, 2, 3, 4, 5, 6}:
+                # Set up already; a servo missed one scan. A lone servo at ID 1 is a new one
+                # straight from the factory, so it falls through and gets the temporary ID.
                 say(f"Servos at IDs {sorted(ids)}. Waiting for the rest to answer.")
             elif not ids:
-                say("No servo answers. Check that the 12 V supply is on and the board's cable is on the base servo.")
+                say("No servo answers. Check that the power supply is on and the board's cable is on the base servo.")
             elif len(ids) == 1 and not ids <= KNOWN:
                 (found,) = ids
                 print(f"Base servo found at ID {found}. Giving it a temporary ID.", flush=True)
