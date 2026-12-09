@@ -16,6 +16,7 @@ Status: Phase 0. The follower arm is built, its servos have their ids and it is 
 | `tests/` | Tests for the checks. No hardware needed |
 | `tools/chain_setup.py` | Gives the servos their ids with the arm already built (see step 2) |
 | `tools/gamepad_teleop.py` | Drives the follower joint by joint with a PS4 controller, for trying it out |
+| `tools/leader_teleop.py` | Drives the follower with the leader, without the wrist spin `lerobot-teleoperate` has |
 
 ## Set up the environment
 
@@ -88,6 +89,12 @@ lerobot-teleoperate \
 ```
 
 Moving the leader by hand should move the follower. Follow the testing rules in [docs/safety.md](../docs/safety.md#rules-for-testing): nobody at the table, and a second person at the 12 V plug.
+
+With `lerobot-teleoperate`, turning the leader's wrist past half a turn makes the follower's wrist spin almost a full turn the other way, because the reading jumps from +180 to -180 degrees. `tools/leader_teleop.py` does the same job without that: the follower's wrist stops at 170 degrees until the leader turns back. It also moves each joint at most 10 degrees per step, so a start from a different pose is slow.
+
+```bash
+.venv/bin/python tools/leader_teleop.py --follower <follower port> --leader <leader port>
+```
 
 ### Try the follower with a PS4 controller
 
