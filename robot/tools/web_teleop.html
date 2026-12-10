@@ -5,10 +5,21 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Nabi arm</title>
 <style>
+  /* light by default, body.dark flips it */
+  body {
+    --bg: #f4f4f4; --text: #222; --box: #fff; --line: #ddd; --muted: #777;
+    --track: #e2e2e2; --btn: #f0f0f0; --btn-line: #ccc; --view: #fafafa; --arm: #b5b5b5;
+    --green: #16a34a; --yellow: #ca8a04; --red: #dc2626;
+  }
+  body.dark {
+    --bg: #111; --text: #eee; --box: #1b1b1b; --line: #2e2e2e; --muted: #999;
+    --track: #333; --btn: #222; --btn-line: #3a3a3a; --view: #000; --arm: #555;
+    --green: #4ade80; --yellow: #facc15; --red: #f87171;
+  }
   body {
     margin: 0;
-    background: #111;
-    color: #eee;
+    background: var(--bg);
+    color: var(--text);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     font-size: 14px;
     user-select: none;
@@ -19,14 +30,15 @@
     justify-content: space-between;
     align-items: center;
     padding: 12px 20px;
-    border-bottom: 1px solid #2a2a2a;
+    border-bottom: 1px solid var(--line);
   }
   h1 { font-size: 18px; margin: 0; }
   #status { font-weight: bold; }
-  #status.moving { color: #4ade80; }
-  #status.busy { color: #facc15; }
-  #status.offline { color: #f87171; }
-  #ping { color: #888; margin-right: 12px; font-size: 12px; }
+  #status.moving { color: var(--green); }
+  #status.busy { color: var(--yellow); }
+  #status.offline { color: var(--red); }
+  #ping { color: var(--muted); margin-right: 12px; font-size: 12px; }
+  #theme { margin-left: 14px; background: var(--btn); color: var(--text); border: 1px solid var(--btn-line); border-radius: 6px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
 
   main {
     display: grid;
@@ -37,23 +49,23 @@
     margin: 0 auto;
   }
   .box {
-    background: #1b1b1b;
-    border: 1px solid #2e2e2e;
+    background: var(--box);
+    border: 1px solid var(--line);
     border-radius: 8px;
     padding: 12px;
   }
-  h2 { font-size: 13px; color: #999; margin: 0 0 10px; font-weight: normal; }
+  h2 { font-size: 13px; color: var(--muted); margin: 0 0 10px; font-weight: normal; }
 
   #view {
     position: relative;
-    background: #000;
-    border: 1px solid #2e2e2e;
+    background: var(--view);
+    border: 1px solid var(--line);
     border-radius: 8px;
     aspect-ratio: 4 / 3;
     overflow: hidden;
   }
   #view img { width: 100%; height: 100%; object-fit: contain; }
-  #nocam { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #777; }
+  #nocam { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--muted); }
   #nocam svg { width: 80%; }
   #moving {
     position: absolute;
@@ -69,45 +81,48 @@
 
   /* one box per joint */
   #joints { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-top: 12px; }
-  .joint { background: #1b1b1b; border: 2px solid #2e2e2e; border-radius: 8px; padding: 8px 10px; }
-  .joint .name { color: #999; font-size: 12px; }
+  .joint { background: var(--box); border: 2px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  .joint .name { color: var(--muted); font-size: 12px; }
   .joint .value { font-size: 22px; font-weight: bold; margin: 2px 0 8px; font-variant-numeric: tabular-nums; }
-  .joint .bar { position: relative; height: 6px; background: #333; border-radius: 3px; }
-  .joint .dot { position: absolute; top: -4px; width: 4px; height: 14px; margin-left: -2px; background: #ddd; border-radius: 2px; }
-  .joint .keys { color: #777; font-size: 11px; margin-top: 8px; }
-  .joint.moving { border-color: #4ade80; }
-  .joint.moving .value { color: #4ade80; }
-  .joint.near .dot { background: #facc15; }
-  .joint.limit { border-color: #f87171; }
-  .joint.limit .value { color: #f87171; }
+  .joint .bar { position: relative; height: 6px; background: var(--track); border-radius: 3px; }
+  .joint .dot { position: absolute; top: -4px; width: 4px; height: 14px; margin-left: -2px; background: var(--text); border-radius: 2px; }
+  .joint .keys { color: var(--muted); font-size: 11px; margin-top: 8px; }
+  .joint.moving { border-color: var(--green); }
+  .joint.moving .value { color: var(--green); }
+  .joint.near .dot { background: var(--yellow); }
+  .joint.limit { border-color: var(--red); }
+  .joint.limit .value { color: var(--red); }
 
   /* arm drawing */
   #arm { width: 100%; }
-  #arm .link { stroke: #555; stroke-width: 10; stroke-linecap: round; }
-  #arm .link.on { stroke: #4ade80; }
-  #arm .joint-dot { fill: #111; stroke: #888; stroke-width: 2; }
-  #arm text { fill: #777; font-size: 11px; }
+  #arm .link { stroke: var(--arm); stroke-width: 10; stroke-linecap: round; }
+  #arm .link.on { stroke: var(--green); }
+  #arm .joint-dot { fill: var(--box); stroke: var(--muted); stroke-width: 2; }
+  #arm text { fill: var(--muted); font-size: 11px; }
+  #arm .ground { stroke: var(--line); stroke-width: 2; fill: none; }
+  #arm .base { fill: var(--track); }
 
   /* controls list */
   table { width: 100%; border-collapse: collapse; }
-  td { padding: 5px 6px; border-bottom: 1px solid #262626; }
+  td { padding: 5px 6px; border-bottom: 1px solid var(--line); }
   td:first-child { width: 90px; }
-  tr.on td { color: #4ade80; font-weight: bold; }
-  kbd { background: #2a2a2a; border: 1px solid #444; border-radius: 4px; padding: 1px 6px; font-size: 12px; }
-  .note { color: #999; font-size: 12px; margin: 10px 0 0; }
-  .note.warn { color: #facc15; }
+  tr.on td { color: var(--green); font-weight: bold; }
+  kbd { background: var(--btn); border: 1px solid var(--btn-line); border-radius: 4px; padding: 1px 6px; font-size: 12px; }
+  .note { color: var(--muted); font-size: 12px; margin: 10px 0 0; }
+  .note.warn { color: var(--yellow); }
+  .note:empty { display: none; }
   .speed { display: flex; gap: 6px; margin-top: 12px; }
   .speed button {
     flex: 1;
     padding: 8px;
-    background: #222;
-    color: #ccc;
-    border: 1px solid #3a3a3a;
+    background: var(--btn);
+    color: var(--text);
+    border: 1px solid var(--btn-line);
     border-radius: 6px;
     font-size: 13px;
     cursor: pointer;
   }
-  .speed button.on { background: #eee; color: #111; }
+  .speed button.on { background: var(--text); color: var(--bg); }
 
   /* phone controls */
   #touch { display: none; }
@@ -116,8 +131,8 @@
     width: 140px;
     height: 140px;
     border-radius: 50%;
-    background: #1b1b1b;
-    border: 2px solid #333;
+    background: var(--box);
+    border: 2px solid var(--line);
     margin: 0 auto;
     touch-action: none;
   }
@@ -128,14 +143,14 @@
     width: 50px;
     height: 50px;
     border-radius: 50%;
-    background: #444;
+    background: var(--arm);
   }
-  .stick.on { border-color: #4ade80; }
-  .stick.on .knob { background: #4ade80; }
-  .stick-label { text-align: center; color: #999; font-size: 12px; margin-top: 6px; }
+  .stick.on { border-color: var(--green); }
+  .stick.on .knob { background: var(--green); }
+  .stick-label { text-align: center; color: var(--muted); font-size: 12px; margin-top: 6px; }
   .buttons { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 12px; }
-  .hold { padding: 14px 4px; background: #222; color: #eee; border: 1px solid #3a3a3a; border-radius: 6px; font-size: 13px; touch-action: none; }
-  .hold.on { background: #4ade80; color: #111; }
+  .hold { padding: 14px 4px; background: var(--btn); color: var(--text); border: 1px solid var(--btn-line); border-radius: 6px; font-size: 13px; touch-action: none; }
+  .hold.on { background: var(--green); color: #fff; }
 
   body.phone main { grid-template-columns: 1fr; padding: 10px; }
   body.phone #touch { display: block; }
@@ -151,7 +166,7 @@
 <body>
 <header>
   <h1>Nabi arm</h1>
-  <div><span id="ping"></span><span id="status">Connecting...</span></div>
+  <div><span id="ping"></span><span id="status">Connecting...</span><button id="theme">Dark</button></div>
 </header>
 
 <main>
@@ -183,8 +198,8 @@
     <div class="box" id="armBox">
       <h2>Arm (side view)</h2>
       <svg id="arm" viewBox="0 0 360 240">
-        <line x1="0" y1="210" x2="270" y2="210" stroke="#333" stroke-width="2"/>
-        <rect x="110" y="186" width="60" height="24" rx="4" fill="#2a2a2a"/>
+        <line class="ground" x1="0" y1="210" x2="270" y2="210"/>
+        <rect class="base" x="110" y="186" width="60" height="24" rx="4"/>
         <line class="link" id="upperArm"/>
         <line class="link" id="forearm"/>
         <line class="link" id="hand"/>
@@ -194,12 +209,12 @@
         <circle class="joint-dot" id="elbowDot" r="6"/>
         <circle class="joint-dot" id="wristDot" r="5"/>
         <g transform="translate(315 60)">
-          <circle r="28" fill="none" stroke="#333" stroke-width="2"/>
+          <circle class="ground" r="28"/>
           <line class="link" id="baseNeedle" x1="0" y1="0" x2="0" y2="-24" style="stroke-width: 4"/>
           <text y="46" text-anchor="middle">base</text>
         </g>
         <g transform="translate(315 160)">
-          <circle r="28" fill="none" stroke="#333" stroke-width="2"/>
+          <circle class="ground" r="28"/>
           <line class="link" id="twistNeedle" x1="-22" y1="0" x2="22" y2="0" style="stroke-width: 4"/>
           <text y="46" text-anchor="middle">twist</text>
         </g>
@@ -209,13 +224,23 @@
     <div class="box" id="controls" style="margin-top: 16px">
       <h2 id="controlsTitle">Keyboard</h2>
       <table id="controlsTable"></table>
-      <p class="note" id="note">Hold a key to move. Let go and the arm stops.</p>
+      <p class="note" id="note"></p>
       <div class="speed"><button data-speed="0.25">Slow</button><button data-speed="0.5" class="on">Normal</button><button data-speed="1">Fast</button></div>
     </div>
   </div>
 </main>
 
 <script>
+// light/dark, remembered between visits
+const themeButton = document.getElementById("theme");
+function setTheme(dark) {
+  document.body.classList.toggle("dark", dark);
+  themeButton.textContent = dark ? "Light" : "Dark";
+  localStorage.setItem("theme", dark ? "dark" : "light");
+}
+setTheme(localStorage.getItem("theme") === "dark");
+themeButton.onclick = () => { setTheme(!document.body.classList.contains("dark")); themeButton.blur(); };
+
 // The key is in the link (?k=...). Every request sends it, plus an id for this tab.
 const key = new URLSearchParams(location.search).get("k") || "";
 const myId = Math.random().toString(36).slice(2);
@@ -413,7 +438,6 @@ async function stateLoop() {
         // no camera: put the arm drawing in the big box instead
         const nocam = document.getElementById("nocam");
         nocam.appendChild(document.getElementById("arm"));
-        nocam.insertAdjacentHTML("beforeend", "<p>No camera, so here's a drawing that follows the arm.</p>");
         nocam.hidden = false;
         document.getElementById("armBox").hidden = true;
       }
@@ -493,7 +517,7 @@ function render() {
     note.textContent = "Hold L1 to move the arm.";
     note.className = "note warn";
   } else {
-    note.textContent = usingController ? "Hold L1 and use the sticks. Let go and the arm stops." : "Hold a key to move. Let go and the arm stops.";
+    note.textContent = "";
     note.className = "note";
   }
   for (const row of document.querySelectorAll("#controlsTable tr")) {
