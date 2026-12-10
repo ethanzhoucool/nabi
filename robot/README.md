@@ -17,6 +17,7 @@ Status: Phase 0. The follower arm is built, its servos have their ids and it is 
 | `tools/chain_setup.py` | Gives the servos their ids with the arm already built (see step 2) |
 | `tools/gamepad_teleop.py` | Drives the follower joint by joint with a PS4 controller, for trying it out |
 | `tools/leader_teleop.py` | Drives the follower with the leader, without the wrist spin `lerobot-teleoperate` has |
+| `tools/web_teleop.py` | Lets someone drive the follower from a web page, over a link you send them |
 
 ## Set up the environment
 
@@ -121,6 +122,18 @@ Joints move at up to 40°/s and stay 5° inside the calibrated range. Each servo
 On macOS, SDL's HIDAPI driver kept dropping a Bluetooth DualShock 4 and adding it again every second or two, so the script uses the system driver (`SDL_JOYSTICK_HIDAPI=0`). It also sets `SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1`, because a terminal program is never the frontmost app and SDL ignores the controller otherwise.
 
 This script is for trying the arm out. It doesn't go through `NabiArm` or the Phase 2 limits, so stay next to the arm and the 12 V plug.
+
+### Let someone drive it over the internet
+
+```bash
+.venv/bin/python tools/web_teleop.py <follower port> --public
+```
+
+This prints a link with a secret key in it. Whoever opens it sees the camera and can drive the arm with a keyboard, a PS4 or Xbox controller (hold L1, same layout as above), or on-screen sticks on a phone. Nothing moves unless they're holding a control. If their connection drops for a third of a second, the arm holds still. One person drives at a time, and anyone else with the link watches.
+
+`--public` uses a free Cloudflare quick tunnel (`brew install cloudflared`), so the address changes every run. Ctrl-C turns the link off and the arm goes limp. The first run asks for camera access; allow it for the terminal. `--camera 1` picks another camera, `--no-camera` turns the view off, and `--fake` runs a pretend arm for trying the page.
+
+Anyone with the link can move the arm, so only send it to people you trust, and stay next to the arm and the 12 V plug while they drive.
 
 ## Safety limits (Phase 2)
 

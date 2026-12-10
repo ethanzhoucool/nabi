@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Nabi arm</title>
+<style>
+  :root {
+    --bg: #101214; --panel: #181b1f; --line: #2a2f35; --text: #e8eaed; --dim: #8b929a;
+    --go: #3ecf8e; --wait: #f2b84b; --stop: #ef5b5b; --accent: #6aa9ff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  section { min-width: 0; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; padding: 16px;
+    max-width: 1280px; margin: 0 auto; min-height: 100%; }
+  .view { position: relative; background: #000; border-radius: 12px; overflow: hidden;
+    aspect-ratio: 4 / 3; align-self: start; }
+  .view img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .view .nocam { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); }
+  .status { position: absolute; top: 12px; left: 12px; display: flex; gap: 8px; align-items: center;
+    padding: 6px 12px 6px 10px; border-radius: 999px; background: rgba(0,0,0,.6); font-weight: 600; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--dim); }
+  .status[data-s="driving"] .dot { background: var(--go); box-shadow: 0 0 8px var(--go); }
+  .status[data-s="busy"] .dot { background: var(--wait); }
+  .status[data-s="offline"] .dot { background: var(--stop); }
+  .ping { position: absolute; top: 14px; right: 12px; font-size: 12px; color: var(--dim);
+    background: rgba(0,0,0,.6); padding: 4px 8px; border-radius: 6px; font-variant-numeric: tabular-nums; }
+  aside { display: flex; flex-direction: column; gap: 12px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  .card h2 { margin: 0 0 10px; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); }
+  .joint { display: grid; grid-template-columns: 92px 1fr 46px; gap: 8px; align-items: center; margin: 7px 0; font-size: 13px; }
+  .bar { position: relative; height: 6px; background: var(--line); border-radius: 3px; }
+  .bar i { position: absolute; top: -3px; width: 4px; height: 12px; margin-left: -2px; border-radius: 2px; background: var(--accent); }
+  .joint.moving .bar i { background: var(--go); }
+  .joint b { font-weight: 500; text-align: right; font-variant-numeric: tabular-nums; color: var(--dim); }
+  .keys { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; font-size: 13px; }
+  kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px solid var(--line);
+    border-bottom-width: 2px; border-radius: 5px; text-align: center; font: 12px/1.5 ui-monospace, Menlo, monospace; }
+  .keys .on kbd { border-color: var(--go); color: var(--go); }
+  .speed { display: flex; gap: 6px; }
+  .speed button { flex: 1; padding: 8px 0; border-radius: 8px; border: 1px solid var(--line);
+    background: transparent; color: var(--text); font: inherit; cursor: pointer; }
+  .speed button.on { background: var(--accent); border-color: var(--accent); color: #0b1220; font-weight: 600; }
+  .hint { color: var(--dim); font-size: 13px; margin: 0; }
+  .pad-note { display: none; }
+  body.has-pad .pad-note { display: block; }
+  body.has-pad .key-help { display: none; }
+
+  /* Touch controls, shown on phones and tablets */
+  .deck { display: none; }
+  body.touch main { grid-template-columns: 1fr; padding: 10px; gap: 10px; }
+  body.touch aside .key-help, body.touch aside .pad-note { display: none; }
+  body.touch .deck { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+  .stick { position: relative; width: min(150px, 40vw); aspect-ratio: 1; border-radius: 50%; margin: 0 auto;
+    background: var(--panel); border: 1px solid var(--line); touch-action: none; }
+  .stick .knob { position: absolute; left: 50%; top: 50%; width: 62px; height: 62px; margin: -31px 0 0 -31px;
+    border-radius: 50%; background: #2c3138; border: 1px solid #3a4048; transition: transform .08s; }
+  .stick.active .knob { transition: none; background: var(--accent); }
+  .stick span { position: absolute; font-size: 11px; color: var(--dim); }
+  .stick .t { top: 6px; left: 0; right: 0; text-align: center; }
+  .stick .b { bottom: 6px; left: 0; right: 0; text-align: center; }
+  .stick .l { left: 8px; top: 50%; transform: translateY(-50%); }
+  .stick .r { right: 8px; top: 50%; transform: translateY(-50%); }
+  .mid { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .hold { padding: 14px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel);
+    color: var(--text); font: 600 13px/1 inherit; touch-action: none; }
+  .hold.active { background: var(--accent); color: #0b1220; }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <section>
+    <div class="view">
+      <img id="video" alt="" hidden>
+      <div class="nocam" id="nocam" hidden>No camera on this arm</div>
+      <div class="status" id="status" data-s="idle"><span class="dot"></span><span id="statusText">Connecting</span></div>
+      <div class="ping" id="ping"></div>
+    </div>
+    <div class="deck" id="deck">
+      <div class="stick" id="stickL"><span class="t">shoulder up</span><span class="b">down</span><span class="l">base</span><span class="r">base</span><div class="knob"></div></div>
+      <div class="stick" id="stickR"><span class="t">elbow</span><span class="b">elbow</span><span class="l">twist</span><span class="r">twist</span><div class="knob"></div></div>
+      <div class="mid">
+        <button class="hold" data-joint="wrist_flex" data-dir="1">Wrist up</button>
+        <button class="hold" data-joint="wrist_flex" data-dir="-1">Wrist down</button>
+        <button class="hold" data-joint="gripper" data-dir="1">Open</button>
+        <button class="hold" data-joint="gripper" data-dir="-1">Close</button>
+      </div>
+    </div>
+  </section>
+
+  <aside>
+    <div class="card">
+      <h2>Speed</h2>
+      <div class="speed" id="speed">
+        <button data-v="0.25">Slow</button><button data-v="0.5" class="on">Normal</button><button data-v="1">Fast</button>
+      </div>
+    </div>
+
+    <div class="card key-help">
+      <h2>Keyboard</h2>
+      <div class="keys" id="keys">
+        <span data-k="a d"><kbd>A</kbd> <kbd>D</kbd></span><span>turn the base</span>
+        <span data-k="w s"><kbd>W</kbd> <kbd>S</kbd></span><span>shoulder up / down</span>
+        <span data-k="arrowup arrowdown"><kbd>↑</kbd> <kbd>↓</kbd></span><span>elbow</span>
+        <span data-k="r f"><kbd>R</kbd> <kbd>F</kbd></span><span>wrist up / down</span>
+        <span data-k="arrowleft arrowright"><kbd>←</kbd> <kbd>→</kbd></span><span>twist the wrist</span>
+        <span data-k="e q"><kbd>E</kbd> <kbd>Q</kbd></span><span>open / close the gripper</span>
+      </div>
+      <p class="hint" style="margin-top:10px">Hold a key to move. Let go and the arm stops. A PS4 or Xbox controller works too.</p>
+    </div>
+
+    <div class="card pad-note">
+      <h2>Controller</h2>
+      <div class="keys">
+        <span><kbd>L1</kbd></span><span>hold to move</span>
+        <span><kbd>L stick</kbd></span><span>base, shoulder</span>
+        <span><kbd>R stick</kbd></span><span>elbow, twist</span>
+        <span><kbd>D-pad</kbd></span><span>wrist up / down</span>
+        <span><kbd>R2</kbd> <kbd>L2</kbd></span><span>open / close</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Arm</h2>
+      <div id="joints"></div>
+    </div>
+  </aside>
+</main>
+
+<script>
+const params = new URLSearchParams(location.search);
+const KEY = params.get("k") || "";
+const CLIENT = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random())).slice(0, 32);
+const q = (path) => `${path}?k=${encodeURIComponent(KEY)}&c=${CLIENT}`;
+const JOINTS = ["shoulder_pan", "shoulder_lift", "elbow_flex", "wrist_flex", "wrist_roll", "gripper"];
+const LABELS = { shoulder_pan: "Base", shoulder_lift: "Shoulder", elbow_flex: "Elbow",
+  wrist_flex: "Wrist", wrist_roll: "Twist", gripper: "Gripper" };
+const DEADZONE = 0.15;
+let speed = 0.5;
+
+// ---- Inputs. Each source writes -1..1 per joint; they're added up when sending. ----
+const zero = () => Object.fromEntries(JOINTS.map(j => [j, 0]));
+const fromKeys = zero(), fromTouch = zero();
+let fromPad = zero();
+
+const KEYMAP = {  // key -> [joint, direction]
+  a: ["shoulder_pan", -1], d: ["shoulder_pan", 1],
+  w: ["shoulder_lift", 1], s: ["shoulder_lift", -1],
+  arrowup: ["elbow_flex", -1], arrowdown: ["elbow_flex", 1],
+  r: ["wrist_flex", 1], f: ["wrist_flex", -1],
+  arrowleft: ["wrist_roll", -1], arrowright: ["wrist_roll", 1],
+  e: ["gripper", 1], q: ["gripper", -1],
+};
+const held = new Set();
+function updateKeys() {
+  Object.assign(fromKeys, zero());
+  for (const k of held) { const [j, d] = KEYMAP[k]; fromKeys[j] += d; }
+  for (const el of document.querySelectorAll("#keys [data-k]"))
+    el.classList.toggle("on", el.dataset.k.split(" ").some(k => held.has(k)));
+}
+addEventListener("keydown", e => {
+  const k = e.key.toLowerCase();
+  if (!KEYMAP[k] || e.metaKey || e.ctrlKey) return;
+  e.preventDefault(); held.add(k); updateKeys();
+});
+addEventListener("keyup", e => { held.delete(e.key.toLowerCase()); updateKeys(); });
+function letGo() { held.clear(); updateKeys(); Object.assign(fromTouch, zero()); fromPad = zero(); }
+addEventListener("blur", letGo);
+document.addEventListener("visibilitychange", () => { if (document.hidden) letGo(); });
+
+// Game controller (standard mapping): same layout as tools/gamepad_teleop.py.
+const dz = v => Math.abs(v) < DEADZONE ? 0 : Math.max(-1, Math.min(1, v));
+function readPad() {
+  const pad = [...(navigator.getGamepads ? navigator.getGamepads() : [])].find(p => p && p.mapping === "standard");
+  document.body.classList.toggle("has-pad", !!pad);
+  fromPad = zero();
+  if (!pad || !pad.buttons[4].pressed) return;  // L1 is the hold-to-move button
+  const ax = pad.axes, btn = pad.buttons;
+  fromPad.shoulder_pan = dz(ax[0]);
+  fromPad.shoulder_lift = -dz(ax[1]);
+  fromPad.elbow_flex = dz(ax[3]);
+  fromPad.wrist_roll = dz(ax[2]);
+  fromPad.wrist_flex = (btn[12].pressed ? 1 : 0) - (btn[13].pressed ? 1 : 0);
+  fromPad.gripper = dz(btn[7].value) - dz(btn[6].value);
+}
+
+// On-screen sticks and hold buttons for phones.
+const touch = matchMedia("(pointer: coarse)").matches;
+document.body.classList.toggle("touch", touch);
+function stick(el, onMove) {
+  const knob = el.querySelector(".knob");
+  let id = null;
+  const move = e => {
+    const r = el.getBoundingClientRect(), max = r.width / 2 - 31;
+    let x = e.clientX - (r.left + r.width / 2), y = e.clientY - (r.top + r.height / 2);
+    const len = Math.hypot(x, y);
+    if (len > max) { x *= max / len; y *= max / len; }
+    knob.style.transform = `translate(${x}px, ${y}px)`;
+    onMove(dz(x / max), dz(y / max));
+  };
+  const end = e => {
+    if (e.pointerId !== id) return;
+    id = null; el.classList.remove("active"); knob.style.transform = ""; onMove(0, 0);
+  };
+  el.addEventListener("pointerdown", e => { id = e.pointerId; el.setPointerCapture(id); el.classList.add("active"); move(e); });
+  el.addEventListener("pointermove", e => { if (e.pointerId === id) move(e); });
+  el.addEventListener("pointerup", end);
+  el.addEventListener("pointercancel", end);
+}
+stick(document.getElementById("stickL"), (x, y) => { fromTouch.shoulder_pan = x; fromTouch.shoulder_lift = -y; });
+stick(document.getElementById("stickR"), (x, y) => { fromTouch.wrist_roll = x; fromTouch.elbow_flex = y; });
+for (const b of document.querySelectorAll(".hold")) {
+  const set = v => { fromTouch[b.dataset.joint] = v; b.classList.toggle("active", v !== 0); };
+  b.addEventListener("pointerdown", e => { b.setPointerCapture(e.pointerId); set(Number(b.dataset.dir)); });
+  for (const ev of ["pointerup", "pointercancel"]) b.addEventListener(ev, () => set(0));
+  b.addEventListener("contextmenu", e => e.preventDefault());
+}
+
+for (const b of document.querySelectorAll("#speed button")) b.addEventListener("click", () => {
+  speed = Number(b.dataset.v);
+  for (const o of document.querySelectorAll("#speed button")) o.classList.toggle("on", o === b);
+});
+
+// ---- Sending: one request in flight at a time, so a slow link never builds a queue. ----
+let driving = false, someoneElse = false, online = false, sentMoving = false, ping = null;
+function velocity() {
+  const v = zero();
+  for (const src of [fromKeys, fromTouch, fromPad]) for (const j of JOINTS) v[j] += src[j];
+  for (const j of JOINTS) v[j] = Math.max(-1, Math.min(1, v[j]));
+  return v;
+}
+async function sendLoop() {
+  while (true) {
+    readPad();
+    const v = velocity();
+    const moving = JOINTS.some(j => v[j] !== 0);
+    if (moving || sentMoving) {
+      const t0 = performance.now();
+      try {
+        const r = await fetch(q("/command"), { method: "POST", body: JSON.stringify({ client: CLIENT, velocity: v, speed }) });
+        driving = (await r.json()).driving;
+        ping = Math.round(performance.now() - t0);
+        sentMoving = moving;
+      } catch { online = false; }
+      render();
+    }
+    await new Promise(res => setTimeout(res, 50));
+  }
+}
+
+// ---- Arm state for the bars and the status pill. ----
+let state = null;
+async function pollState() {
+  while (true) {
+    try {
+      const r = await fetch(q("/state"));
+      if (r.status === 403) { setStatus("offline", "This link is missing its key"); return; }
+      state = await r.json(); online = true;
+      someoneElse = state.someone_else; driving = state.driving;
+      document.getElementById("nocam").hidden = state.camera;
+      const video = document.getElementById("video");
+      if (state.camera && video.hidden) { video.src = q("/video"); video.hidden = false; }
+    } catch { online = false; }
+    render();
+    await new Promise(res => setTimeout(res, 200));
+  }
+}
+
+function setStatus(s, text) {
+  const el = document.getElementById("status");
+  el.dataset.s = s; document.getElementById("statusText").textContent = text;
+}
+function buildJoints() {
+  document.getElementById("joints").innerHTML = JOINTS.map(j =>
+    `<div class="joint" id="j-${j}"><span>${LABELS[j]}</span><div class="bar"><i></i></div><b></b></div>`).join("");
+}
+function render() {
+  if (!online) setStatus("offline", "Can't reach the arm");
+  else if (someoneElse && !driving) setStatus("busy", "Someone else is driving. Watching");
+  else if (driving && JOINTS.some(j => velocity()[j] !== 0)) setStatus("driving", "You're driving");
+  else setStatus("idle", touch ? "Touch a control to move" : "Hold a key to move");
+  document.getElementById("ping").textContent = ping == null ? "" : `${ping} ms`;
+  if (!state) return;
+  const v = velocity();
+  for (const j of JOINTS) {
+    const [lo, hi] = state.limits[j], val = state.joints[j];
+    const row = document.getElementById(`j-${j}`);
+    row.querySelector("i").style.left = `${Math.max(0, Math.min(100, (val - lo) / (hi - lo) * 100))}%`;
+    row.querySelector("b").textContent = j === "gripper" ? `${Math.round(val)}%` : `${Math.round(val)}°`;
+    row.classList.toggle("moving", v[j] !== 0 && driving);
+  }
+}
+
+buildJoints();
+addEventListener("pagehide", () => navigator.sendBeacon(q("/release"), JSON.stringify({ client: CLIENT })));
+sendLoop();
+pollState();
+</script>
+</body>
+</html>
