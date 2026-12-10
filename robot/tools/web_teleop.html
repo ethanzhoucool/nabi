@@ -462,7 +462,7 @@ function showHelp() {
 
 // side view of the arm. 0 degrees on every joint is the calibration pose:
 // upper arm straight up, forearm flat. Flip a sign here if the drawing bends the wrong way.
-const flip = { shoulder_lift: 1, elbow_flex: -1, wrist_flex: 1 };
+const flip = { shoulder_lift: -1, elbow_flex: -1, wrist_flex: -1 };
 function rad(deg) { return deg * Math.PI / 180; }
 function setLine(id, a, b) {
   const el = document.getElementById(id);
