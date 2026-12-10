@@ -242,8 +242,6 @@ def open_tunnel(local_url):
 
 
 def make_handler(controller, camera, key):
-    page = PAGE.read_text()
-
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
@@ -266,7 +264,7 @@ def make_handler(controller, camera, key):
             if not self._authorized(query):
                 return self._send(403, "This link needs its key. Ask for the full link.", "text/plain")
             if url.path == "/":
-                return self._send(200, page, "text/html; charset=utf-8")
+                return self._send(200, PAGE.read_text(), "text/html; charset=utf-8")
             if url.path == "/state":
                 state = controller.state(query.get("c", [""])[0])
                 state["camera"] = camera is not None
